@@ -18,8 +18,8 @@ fn dockerfile_uses_non_root_and_buildkit_cache() {
         "Dockerfile deve usar cache BuildKit para ort.pyke.io"
     );
     assert!(
-        df.contains("--mount=type=cache,target=/app/target"),
-        "Dockerfile deve usar cache BuildKit para /app/target"
+        df.contains("--mount=type=cache,id=gralha-trixie-target,target=/app/target"),
+        "Dockerfile deve isolar cache BuildKit /app/target com id=gralha-trixie-target"
     );
 }
 
@@ -33,5 +33,30 @@ fn dockerfile_does_not_swallow_cargo_build_failures() {
     assert!(
         df.contains("COPY --from=builder /tmp/gralha-bin /usr/local/bin/gralha"),
         "Dockerfile deve copiar o binário preservado em /tmp/gralha-bin"
+    );
+}
+
+#[test]
+fn dockerfile_uses_debian_trixie_with_cuda124_abi() {
+    let df = include_str!("../Dockerfile");
+    assert!(
+        df.contains("FROM debian:trixie-slim AS builder"),
+        "Builder deve usar debian:trixie-slim"
+    );
+    assert!(
+        df.contains("\nFROM debian:trixie-slim\n"),
+        "Runtime deve usar debian:trixie-slim"
+    );
+    assert!(
+        df.contains("nvidia-cuda-toolkit"),
+        "Builder deve instalar nvidia-cuda-toolkit"
+    );
+    assert!(
+        df.contains("libcudart12") && df.contains("libcublas12"),
+        "Runtime deve instalar libcudart12 e libcublas12"
+    );
+    assert!(
+        df.contains("NVIDIA_DRIVER_CAPABILITIES=compute,utility"),
+        "Runtime deve declarar NVIDIA_DRIVER_CAPABILITIES=compute,utility"
     );
 }
