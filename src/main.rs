@@ -131,7 +131,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ));
 
             let engines = PipelineEngines {
-                transcriber: default_transcriber(whisper_model),
+                transcriber: default_transcriber(
+                    whisper_model,
+                    Some(cfg.vad_model_path()),
+                    cfg.whisper_beam_size,
+                ),
                 diarizer: default_diarizer(&cfg.models_dir().join("diarization")),
                 embedder: Arc::clone(&embedder),
                 summarizer: Arc::clone(&summarizer) as Arc<dyn gralha::domain::ports::Summarizer>,

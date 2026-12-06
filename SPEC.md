@@ -47,6 +47,12 @@ O `gralha` é um binário único em Rust (`gralha`) que unifica:
 * `src/domain/` contém exclusivamente tipos puros, regras de chunking/diarização/fila e *traits* (`ports.rs`), **sem** `std::fs`, `std::net`, SQL ou HTTP.
 * Motores pesados ficam atrás de features (`whisper-cpu`, `whisper-cuda`, `onnx`) para que testes unitários, de integração e mutação rodem em segundos no CI sem GPU.
 
+### 2.6. Qualidade Whisper (`q8_0` + `BeamSearch` + Silero VAD + DTW), Diarização ONNX e Resumo (`qwen2.5:3b`)
+* **Quantização e Beam Search (`q8_0`, `beam_size = 3` padrão):** O modelo padrão é `ggml-large-v3-turbo-q8_0.bin` (~1,6 GB de VRAM na GTX 1050, qualidade equivalente a `fp16`). O `whisper_beam_size` padrão é `3` por usarmos placa Pascal (`GTX 1050`, sem Tensor Cores); em GPUs com Tensor Cores (Turing/Ampere+, ex.: `RTX 3060 Ti`), recomenda-se `whisper_beam_size = 5` (`GRALHA_WHISPER_BEAM_SIZE=5`).
+* **Anti-loop, Silero VAD e DTW palavra a palavra:** Ativados `no_context = true` (`condition_on_previous_text=False`), `suppress_blank = true`, `suppress_nst = true`, fallback de temperatura (`0.2`), Silero VAD nativo (`ggml-silero-v5.1.2.bin`, ~885 KB) e DTW (`DtwModelPreset::LargeV3Turbo`) com `token_timestamps = true` (populando `words` no JSON sem precisar do `wav2vec2` de 1,2 GB), além de deduplicação consecutiva e junção de micro-segmentos em `src/domain/transcript.rs`.
+* **Diarização ONNX direta em `ort =2.0.0-rc.15` + `ndarray 0.17`:** Roda `segmentation-3.0.onnx` + `wespeaker.onnx` (fbank 80 + clustering cosseno). *Alternativa descartada:* crate `pyannote-rs` (fixa `ort 2.0.0-rc.10` e conflita com `fastembed 7.8`, que exige `ort =2.0.0-rc.15`).
+* **Ollama `qwen2.5:3b` (`keep_alive: 0`):** Mantido como padrão por produzir resumos em português superior ao `llama3.2:3b`.
+
 ---
 
 ## 3. Estrutura de Diretórios em Runtime

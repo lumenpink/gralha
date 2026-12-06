@@ -3,13 +3,17 @@ use std::collections::HashSet;
 use gralha::domain::chunking::{
     build_chunks, cosine_similarity, decode_f32_le, encode_f32_le, l2_normalize,
 };
+use gralha::domain::diarization::{
+    cluster_speaker_embeddings, compute_fbank_80, decode_pyannote_powerset,
+};
 use gralha::domain::job::{
     is_supported_audio_filename, next_state_after_failure, non_colliding_filename, JobStatus,
     MAX_JOB_ATTEMPTS,
 };
 use gralha::domain::transcript::{
-    assign_speakers_by_overlap, dominant_speaker, format_timestamp, render_formatted_txt,
-    render_raw_txt, split_text_for_map_reduce, SpeakerTurn, TranscriptDocument, TranscriptSegment,
+    assign_speakers_by_overlap, deduplicate_consecutive_hallucinations, dominant_speaker,
+    format_timestamp, merge_short_segments, render_formatted_txt, render_raw_txt,
+    split_text_for_map_reduce, tokens_to_words, SpeakerTurn, TranscriptDocument, TranscriptSegment,
 };
 
 fn seg(start: f64, end: f64, speaker: Option<&str>, text: &str) -> TranscriptSegment {
@@ -148,4 +152,98 @@ fn job_rules_filter_audio_files_and_quarantine_after_three_failures() {
     let existing: HashSet<String> = ["aula.m4a".to_string()].into_iter().collect();
     let chosen = non_colliding_filename("aula.m4a", "20261206_001000", |n| existing.contains(n));
     assert_eq!(chosen, "aula_20261206_001000.m4a");
+}
+
+#[test]
+fn deduplicate_consecutive_hallucinations_caps_repeats_at_two_and_extends_end() {
+    let input = vec![
+        seg(0.0, 2.0, None, "Ele faleceu jovem."),
+        seg(2.0, 4.0, None, "Ele faleceu de câncer."),
+        seg(4.0, 6.0, None, "Ele faleceu de câncer."),
+        seg(6.0, 8.0, None, "ele faleceu de cancer"),
+        seg(8.0, 10.0, None, "ELE FALECEU DE CÂNCER!"),
+        seg(10.0, 12.0, None, "Mas tinha repelente."),
+    ];
+    let out = deduplicate_consecutive_hallucinations(input);
+    assert_eq!(out.len(), 4);
+    assert_eq!(out[2].end, 10.0);
+    assert_eq!(out[3].text, "Mas tinha repelente.");
+}
+
+#[test]
+fn diarization_domain_decodes_powerset_fbank_and_clusters_speakers() {
+    let mut frames = vec![[0.0_f32; 7]; 60];
+    for f in &mut frames[0..30] {
+        f[1] = 5.0; // speaker 0
+    }
+    for f in &mut frames[30..60] {
+        f[2] = 5.0; // speaker 1
+    }
+    let regions = decode_pyannote_powerset(&frames, 10.0, 0.02);
+    assert_eq!(regions.len(), 2);
+    assert_eq!(regions[0].local_speaker, 0);
+    assert_eq!(regions[1].local_speaker, 1);
+
+    let wave: Vec<f32> = (0..16_000).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
+    let fbank = compute_fbank_80(&wave);
+    assert!(!fbank.is_empty());
+    assert!(fbank.iter().all(|row| row.iter().all(|v| v.is_finite())));
+
+    let turns = cluster_speaker_embeddings(
+        &[
+            (0.0, 2.0, vec![1.0, 0.0, 0.0]),
+            (2.0, 4.0, vec![0.0, 1.0, 0.0]),
+            (4.0, 6.0, vec![0.95, 0.05, 0.0]),
+        ],
+        0.75,
+    );
+    assert_eq!(turns.len(), 3);
+    assert_eq!(turns[0].speaker, "SPEAKER_00");
+    assert_eq!(turns[1].speaker, "SPEAKER_01");
+    assert_eq!(turns[2].speaker, "SPEAKER_00");
+}
+
+#[test]
+fn tokens_to_words_and_merge_short_segments_produce_clean_phrases() {
+    let tokens = vec![
+        (" Boa".to_string(), 0.1, 0.3, 0.95),
+        (" tar".to_string(), 0.3, 0.4, 0.90),
+        ("de,".to_string(), 0.4, 0.5, 0.92),
+        ("[_TT_50]".to_string(), 0.5, 0.5, 1.0),
+        (" pessoal.".to_string(), 0.5, 0.8, 0.98),
+    ];
+    let words = tokens_to_words(&tokens);
+    assert_eq!(words.len(), 3);
+    assert_eq!(words[1].word, "tarde,");
+    assert_eq!(words[1].start, 0.3);
+    assert_eq!(words[1].end, 0.5);
+
+    let segs = vec![
+        TranscriptSegment {
+            start: 0.0,
+            end: 0.8,
+            speaker: Some("SPEAKER_00".to_string()),
+            text: "Hoje nós vamos".to_string(),
+            words: words[..2].to_vec(),
+        },
+        TranscriptSegment {
+            start: 1.0,
+            end: 1.8,
+            speaker: Some("SPEAKER_00".to_string()),
+            text: "continuar a aula.".to_string(),
+            words: words[2..].to_vec(),
+        },
+        TranscriptSegment {
+            start: 2.0,
+            end: 2.5,
+            speaker: Some("SPEAKER_00".to_string()),
+            text: "Tudo bem?".to_string(),
+            words: Vec::new(),
+        },
+    ];
+    let merged = merge_short_segments(segs, 0.8, 220);
+    assert_eq!(merged.len(), 2);
+    assert_eq!(merged[0].text, "Hoje nós vamos continuar a aula.");
+    assert_eq!(merged[0].words.len(), 3);
+    assert_eq!(merged[1].text, "Tudo bem?");
 }

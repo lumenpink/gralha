@@ -79,7 +79,7 @@ pub struct VerifiedManifest {
     pub sha256: String,
 }
 
-/// Lista padrão de modelos necessários (Whisper GGUF + Diarização ONNX + Embeddings ONNX).
+/// Lista padrão de modelos necessários (Whisper GGUF + Silero VAD + Diarização ONNX + Embeddings ONNX).
 #[must_use]
 pub fn default_model_specs(
     models_dir: &Path,
@@ -96,6 +96,13 @@ pub fn default_model_specs(
             expected_sha256: None,
         },
         DownloadSpec {
+            name: "silero-vad-v5.1.2".to_string(),
+            url: "https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin"
+                .to_string(),
+            dest_path: models_dir.join("whisper").join("ggml-silero-v5.1.2.bin"),
+            expected_sha256: None,
+        },
+        DownloadSpec {
             name: "pyannote-segmentation-3.0".to_string(),
             url: "https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/main/model.onnx".to_string(),
             dest_path: models_dir.join("diarization").join("segmentation-3.0.onnx"),
@@ -103,7 +110,7 @@ pub fn default_model_specs(
         },
         DownloadSpec {
             name: "speaker-embedding-eres2net".to_string(),
-            url: "https://huggingface.co/csukuangfj/sherpa-onnx-3dspeaker/resolve/main/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx".to_string(),
+            url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx".to_string(),
             dest_path: models_dir.join("diarization").join("wespeaker.onnx"),
             expected_sha256: None,
         },
@@ -166,6 +173,13 @@ pub async fn download_resilient(
             }) => {
                 let _ = tokio::fs::remove_file(&part_path).await;
                 last_error = "HTTP 416 Range Not Satisfiable (part removido)".to_string();
+            }
+            Err(err @ DownloadError::UnexpectedStatus { status, .. })
+                if status.is_client_error()
+                    && status != StatusCode::REQUEST_TIMEOUT
+                    && status != StatusCode::TOO_MANY_REQUESTS =>
+            {
+                return Err(err);
             }
             Err(err) => {
                 last_error = err.to_string();

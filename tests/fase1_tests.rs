@@ -68,13 +68,20 @@ fn telemetry_filters_events_per_user() {
 }
 
 #[test]
-fn default_model_specs_include_whisper_diarization_and_embeddings() {
+fn default_model_specs_include_whisper_vad_diarization_and_embeddings() {
     let tmp = TempDir::new().expect("tempdir");
-    let specs = default_model_specs(tmp.path(), WhisperVariant::Q5_0);
-    assert!(specs.len() >= 4);
+    let cfg = AppConfig::with_base_dir(tmp.path());
+    assert_eq!(cfg.whisper_variant, WhisperVariant::Q8_0);
+    assert_eq!(cfg.whisper_beam_size, 3);
+
+    let specs = default_model_specs(tmp.path(), WhisperVariant::Q8_0);
+    assert!(specs.len() >= 5);
     assert!(specs
         .iter()
-        .any(|s| s.dest_path.ends_with("ggml-large-v3-turbo-q5_0.bin")));
+        .any(|s| s.dest_path.ends_with("ggml-large-v3-turbo-q8_0.bin")));
+    assert!(specs
+        .iter()
+        .any(|s| s.dest_path.ends_with("ggml-silero-v5.1.2.bin")));
 }
 
 #[tokio::test]

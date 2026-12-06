@@ -1,6 +1,6 @@
 [package]
 name = "gralha"
-version = "0.1.0-dev.8+20261206.dd64509"
+version = "0.1.0-dev.9+20261206.81fb470"
 edition = "2021"
 license = "GPL-3.0"
 description = "Estação multiusuária de transcrição, diarização, busca semântica e resumo de aulas com ingestão WebDAV"
@@ -9,7 +9,7 @@ description = "Estação multiusuária de transcrição, diarização, busca sem
 default = []
 whisper-cpu = ["dep:whisper-rs"]
 whisper-cuda = ["whisper-cpu", "whisper-rs/cuda"]
-onnx = ["dep:fastembed", "dep:ort"]
+onnx = ["dep:fastembed", "dep:ort", "dep:ndarray"]
 
 [dependencies]
 axum = "0.8"
@@ -22,6 +22,7 @@ futures-util = "0.3"
 hex = "0.4"
 ipnet = "2"
 ldap3 = { version = "0.12", default-features = false, features = ["tls-rustls-ring"] }
+ndarray = { version = "0.17", optional = true }
 notify = "8"
 ort = { version = "=2.0.0-rc.15", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
@@ -37,7 +38,7 @@ tower = "0.5"
 tower-http = { version = "0.6", features = ["cors", "fs", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-whisper-rs = { version = "0.16", optional = true }
+whisper-rs = { version = "0.16", optional = true, features = ["tracing_backend"] }
 
 [dev-dependencies]
 http-body-util = "0.1"

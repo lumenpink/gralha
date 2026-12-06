@@ -185,3 +185,124 @@ pub fn split_text_for_map_reduce(text: &str, max_chars: usize) -> Vec<String> {
     }
     blocks
 }
+
+fn fold_diacritic(c: char) -> char {
+    match c {
+        'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        _ => c,
+    }
+}
+
+fn normalize_for_dedup(text: &str) -> String {
+    text.trim()
+        .to_lowercase()
+        .chars()
+        .map(fold_diacritic)
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Colapsa loops consecutivos de alucinação (quando frases equivalentes repetem > 2 vezes seguidas).
+#[must_use]
+pub fn deduplicate_consecutive_hallucinations(
+    segments: Vec<TranscriptSegment>,
+) -> Vec<TranscriptSegment> {
+    let mut out: Vec<TranscriptSegment> = Vec::with_capacity(segments.len());
+    let mut prev_norm = String::new();
+    let mut run_len = 0usize;
+
+    for seg in segments {
+        let norm = normalize_for_dedup(&seg.text);
+        if norm.is_empty() {
+            continue;
+        }
+        if norm == prev_norm {
+            run_len += 1;
+            if run_len <= 2 {
+                out.push(seg);
+            } else if let Some(last) = out.last_mut() {
+                last.end = last.end.max(seg.end);
+            }
+        } else {
+            prev_norm = norm;
+            run_len = 1;
+            out.push(seg);
+        }
+    }
+    out
+}
+
+/// Agrupa tokens BPE do Whisper em palavras com timestamps (`WordTiming`).
+/// Cada token tem formato `(texto, inicio_seg, fim_seg, probabilidade)`.
+#[must_use]
+pub fn tokens_to_words(tokens: &[(String, f64, f64, f64)]) -> Vec<WordTiming> {
+    let mut words: Vec<WordTiming> = Vec::new();
+    for (raw, start, end, prob) in tokens {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || (trimmed.starts_with('[') && trimmed.ends_with(']')) {
+            continue;
+        }
+        let starts_new = raw.starts_with(' ') || words.is_empty();
+        if starts_new {
+            words.push(WordTiming {
+                word: trimmed.to_string(),
+                start: *start,
+                end: (*end).max(*start),
+                score: Some(*prob),
+                speaker: None,
+            });
+        } else if let Some(last) = words.last_mut() {
+            last.word.push_str(trimmed);
+            last.end = last.end.max(*end);
+            if let Some(prev_score) = last.score {
+                last.score = Some(prev_score.min(*prob));
+            }
+        }
+    }
+    words
+}
+
+/// Junta micro-segmentos contíguos do mesmo falante em frases completas e legíveis.
+#[must_use]
+pub fn merge_short_segments(
+    segments: Vec<TranscriptSegment>,
+    max_gap_secs: f64,
+    max_chars: usize,
+) -> Vec<TranscriptSegment> {
+    let mut merged: Vec<TranscriptSegment> = Vec::with_capacity(segments.len());
+    for seg in segments {
+        let txt = seg.text.trim();
+        if txt.is_empty() {
+            continue;
+        }
+        let can_merge = merged.last().is_some_and(|prev| {
+            let same_speaker = prev.speaker == seg.speaker;
+            let gap = seg.start - prev.end;
+            let prev_trimmed = prev.text.trim_end();
+            let ends_sentence = prev_trimmed.ends_with('.')
+                || prev_trimmed.ends_with('?')
+                || prev_trimmed.ends_with('!');
+            let combined_len = prev_trimmed.len() + 1 + txt.len();
+            same_speaker && gap <= max_gap_secs && !ends_sentence && combined_len <= max_chars
+        });
+
+        if can_merge {
+            if let Some(prev) = merged.last_mut() {
+                prev.text = format!("{} {}", prev.text.trim_end(), txt);
+                prev.end = prev.end.max(seg.end);
+                prev.words.extend(seg.words);
+            }
+        } else {
+            merged.push(seg);
+        }
+    }
+    merged
+}

@@ -118,6 +118,7 @@ pub struct AppConfig {
     pub ollama_model: String,
     pub ollama_num_ctx: usize,
     pub whisper_variant: WhisperVariant,
+    pub whisper_beam_size: i32,
     pub default_speaker_label: String,
     pub auth: AuthConfig,
 }
@@ -130,7 +131,8 @@ impl Default for AppConfig {
             ollama_url: "http://127.0.0.1:11434".to_string(),
             ollama_model: "qwen2.5:3b".to_string(),
             ollama_num_ctx: 8192,
-            whisper_variant: WhisperVariant::Q5_0,
+            whisper_variant: WhisperVariant::Q8_0,
+            whisper_beam_size: 3,
             default_speaker_label: "Professora".to_string(),
             auth: AuthConfig::default(),
         }
@@ -179,6 +181,11 @@ impl AppConfig {
                 self.ollama_num_ctx = ctx;
             }
         }
+        if let Ok(v) = std::env::var("GRALHA_WHISPER_BEAM_SIZE") {
+            if let Ok(beam) = v.parse::<i32>() {
+                self.whisper_beam_size = beam.clamp(1, 10);
+            }
+        }
         if let Ok(v) = std::env::var("GRALHA_DEFAULT_SPEAKER_LABEL") {
             if !v.trim().is_empty() {
                 self.default_speaker_label = v;
@@ -208,6 +215,14 @@ impl AppConfig {
     #[must_use]
     pub fn models_dir(&self) -> PathBuf {
         self.base_dir.join("models")
+    }
+
+    /// Caminho esperado para o modelo Silero VAD nativo do `whisper.cpp`.
+    #[must_use]
+    pub fn vad_model_path(&self) -> PathBuf {
+        self.models_dir()
+            .join("whisper")
+            .join("ggml-silero-v5.1.2.bin")
     }
 
     /// Caminho da raiz de dados isolados por usuária.

@@ -52,9 +52,12 @@ pub struct FastEmbedder {
 impl FastEmbedder {
     /// Inicializa o modelo multilíngue em CPU usando cache em `cache_dir`.
     pub fn try_new(cache_dir: &Path) -> Result<Self, String> {
-        let opts = fastembed::InitOptions::new(fastembed::EmbeddingModel::ParaphraseMLMiniLML12V2)
-            .with_cache_dir(cache_dir.to_path_buf())
-            .with_show_download_progress(false);
+        let env = crate::pipeline::shared_ort_environment()?;
+        let opts =
+            fastembed::TextInitOptions::new(fastembed::EmbeddingModel::ParaphraseMLMiniLML12V2Q)
+                .with_cache_dir(cache_dir.to_path_buf())
+                .with_environment(env)
+                .with_show_download_progress(false);
         let model = fastembed::TextEmbedding::try_new(opts)
             .map_err(|e| format!("falha ao inicializar fastembed: {e}"))?;
         Ok(Self {
@@ -74,7 +77,7 @@ impl Embedder for FastEmbedder {
             .lock()
             .map_err(|_| "lock de fastembed corrompido".to_string())?;
         let mut vecs = guard
-            .embed(texts.to_vec(), None)
+            .embed(texts, None)
             .map_err(|e| format!("erro ao gerar embeddings: {e}"))?;
         for v in &mut vecs {
             l2_normalize(v);

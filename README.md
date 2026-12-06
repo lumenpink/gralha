@@ -1,6 +1,6 @@
 # gralha
 
-Estação multiusuária local em Rust para ingestão via WebDAV, transcrição em GPU (`whisper.cpp`), diarização ONNX, busca semântica em SQLite e resumo pedagógico via Ollama.
+Estação multiusuária local em Rust para ingestão via WebDAV, transcrição em GPU (`whisper.cpp`), diarização ONNX, busca semântica em SQLite e resumo pedagógico via Ollama (`qwen2.5:3b`).
 
 ## Documentação
 
@@ -8,14 +8,18 @@ Estação multiusuária local em Rust para ingestão via WebDAV, transcrição e
 - [Contrato OpenAPI 3.1 (docs/openapi.yaml)](docs/openapi.yaml)
 - [Guia de Deploy (obizero / Docker + Authelia)](docs/deploy-obizero.md)
 
+## Nota de Tuning GPU (`beam_size`)
+
+O padrão `whisper_beam_size = 3` (`GRALHA_WHISPER_BEAM_SIZE`) equilibra velocidade e precisão em placas **Pascal** sem Tensor Cores (como a GTX 1050 do `obizero`). Em placas com **Tensor Cores** (Turing/Ampere+, ex.: RTX 3060 Ti), recomenda-se usar `whisper_beam_size = 5`.
+
 ## Comandos Principais
 
 ```bash
-cargo run -- download-models
-cargo run -- serve
+cargo run --features whisper-cuda,onnx -- download-models
+cargo run --features whisper-cuda,onnx -- serve
 ```
 
 ---
 
 Orgulhosamente produzido por uma [travesti latina](https://travesti.2lp.in/pt/) 🏳️‍⚧️ :)  
-gralha v0.0.1-dev.1 • por [Lumen Pink](https://lumen.pink) • Brasil 🇧🇷 • [GPL-3.0](LICENSE)
+gralha v0.1.0-dev.8 • por [Lumen Pink](https://lumen.pink) • Brasil 🇧🇷 • [GPL-3.0](LICENSE)

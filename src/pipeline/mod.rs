@@ -5,6 +5,19 @@ pub mod summarize;
 pub mod transcribe;
 pub mod watcher;
 
+#[cfg(feature = "onnx")]
+pub fn shared_ort_environment() -> Result<ort::environment::Environment, String> {
+    use std::sync::OnceLock;
+    static ENV: OnceLock<Result<ort::environment::Environment, String>> = OnceLock::new();
+    ENV.get_or_init(|| {
+        ort::init()
+            .with_name("gralha")
+            .build()
+            .map_err(|e| format!("falha ao inicializar ambiente ONNX Runtime: {e}"))
+    })
+    .clone()
+}
+
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,7 +27,9 @@ use tokio::sync::Notify;
 use crate::domain::chunking::build_chunks;
 use crate::domain::job::JobStatus;
 use crate::domain::ports::{Diarizer, Embedder, Summarizer, Transcriber};
-use crate::domain::transcript::{assign_speakers_by_overlap, dominant_speaker};
+use crate::domain::transcript::{
+    assign_speakers_by_overlap, dominant_speaker, merge_short_segments,
+};
 use crate::infra::audio::decode_to_pcm_f32_16k;
 use crate::infra::config::AppConfig;
 use crate::infra::db::Database;
@@ -82,6 +97,7 @@ impl PipelineWorker {
         match result {
             Ok(()) => {
                 self.db.mark_job_done(job.id).map_err(|e| e.to_string())?;
+                tracing::info!(user = %job.user_id, file = %job.filename, "processamento concluído com sucesso");
                 self.telemetry.publish(TelemetryEvent::Completed {
                     user_id: job.user_id,
                     filename: job.filename,
@@ -182,6 +198,12 @@ impl PipelineWorker {
                 seg.speaker = Some(dom.clone());
             }
         }
+        for seg in &mut segments {
+            for w in &mut seg.words {
+                w.speaker = seg.speaker.clone();
+            }
+        }
+        let segments = merge_short_segments(segments, 0.8, 220);
 
         let dominant_label = self
             .db
@@ -263,6 +285,7 @@ impl PipelineWorker {
     }
 
     fn publish_stage(&self, user_id: &str, filename: &str, stage: &str, pct: u8) {
+        tracing::info!(%user_id, %filename, %stage, pct, "etapa do pipeline");
         self.telemetry.publish(TelemetryEvent::Processing {
             user_id: user_id.to_string(),
             filename: filename.to_string(),

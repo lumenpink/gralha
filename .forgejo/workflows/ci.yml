@@ -50,7 +50,7 @@ jobs:
           fetch-depth: 0
 
       - name: "Build Docker Image"
-        run: docker build -t gambi.2lp.in/lumen/gralha:latest -f ./Dockerfile .
+        run: docker build --build-arg GRALHA_FEATURES=whisper-cuda,onnx -t gambi.2lp.in/lumen/gralha:latest -f ./Dockerfile .
 
       - name: "Push Image to gambi.2lp.in"
         if: env.GAMBI_TOKEN != ''
