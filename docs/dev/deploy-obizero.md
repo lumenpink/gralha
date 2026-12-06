@@ -15,7 +15,9 @@ OCI_TAG=$(tr '+' '-' < VERSION | tr -d '[:space:]')
 
 ## 2. Build da Imagem CUDA + ONNX (`obizero`)
 
-O `Dockerfile` adota sintaxe BuildKit (`# syntax=docker/dockerfile:1`) com cache persistente para registry Cargo, crates git, downloads do `ort-sys` (`ort.pyke.io`) e `/app/target`, além de cópia explícita do binário para `/tmp/gralha-bin` e falha ruidosa (`set -eu` sem `|| true` engolindo erro do `cargo build`).
+O `Dockerfile` utiliza `debian:trixie-slim` (`contrib non-free non-free-firmware`) com CUDA 12.4 (`nvidia-cuda-toolkit` no builder; `libcudart12`, `libcublas12` e `libcublaslt12` no runtime) e sintaxe BuildKit (`# syntax=docker/dockerfile:1`) com cache persistente isolado (`id=gralha-trixie-target` para `/app/target`, mais registry Cargo, crates git e `ort.pyke.io`), cópia explícita do binário para `/tmp/gralha-bin` e falha ruidosa (`set -eu`).
+
+*Por que `debian:trixie-slim` e não `nvidia/cuda:12.4.1-*-ubuntu22.04` ou `12.6.*-ubuntu24.04` (nota para a Natasha):* o arquivo estático `ort-sys@2.0.0-rc.15` exige glibc >= 2.38 (`__isoc23_strtoll`) e GCC 14 `libstdc++` (ausentes no Ubuntu 22.04), enquanto o driver NVIDIA `550.163.01` do `obizero` tem teto em CUDA 12.4 (sem imagem Ubuntu 24.04 para 12.4 no Docker Hub). O Debian 13 (Trixie) entrega simultaneamente GLIBC 2.41, GCC 14 e CUDA 12.4.1.
 
 No `obizero` (GTX 1050 Pascal, Compute Capability 6.1), passe `--build-arg CMAKE_CUDA_ARCHITECTURES=61` para compilar os kernels CUDA apenas para Pascal (~3× mais rápido que o padrão portátil `61;75;86`):
 

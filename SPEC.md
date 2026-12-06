@@ -62,10 +62,14 @@ O `gralha` é um binário único em Rust (`gralha`) que unifica:
   * `gralha --version --all`: Lista a versão principal do binário, features habilitadas (`whisper-cpu`, `whisper-cuda`, `onnx`) e versões dos componentes principais embutidos.
   * `gralha --version --json`: Emite JSON estruturado legível pelo Kombinat contendo `name`, `version` (`VERSION`), `pkg_version` (`gralha::VERSION`), `features` e `components`.
 
-### 2.8. Resiliência do `Dockerfile` (`# syntax=docker/dockerfile:1`)
+### 2.8. Resiliência e Base do `Dockerfile` (`debian:trixie-slim` + CUDA 12.4)
+* **Base `debian:trixie-slim` (`contrib non-free non-free-firmware`):** Adotada para builder e runtime porque traz GLIBC 2.41 + GCC 14 (`libstdc++6`) compatíveis com o binário pré-compilado do `ort-sys@2.0.0-rc.15` (`__isoc23_strtoll`, `_M_replace_cold`), mantendo simultaneamente CUDA 12.4.1 (`nvidia-cuda-toolkit`, `libcudart12`, `libcublas12`, `libcublaslt12`) suportado pelo driver NVIDIA `550.163.01` do `obizero`.
+  * *Alternativas descartadas (para a Natasha):*
+    1. `nvidia/cuda:12.4.1-devel-ubuntu22.04`: glibc 2.35 e libstdc++ 12 quebram a linkagem estática do `libort_sys.rlib`.
+    2. `nvidia/cuda:12.6.3-devel-ubuntu24.04`: não há tag `12.4.*` em Ubuntu 24.04 e o driver `550.163.01` do host limita CUDA nativo a 12.4.
 * **Precedência de erro:** `set -eu` e separação de comandos impedem que `|| true` oculte falhas de compilação do `cargo build --release`.
 * **Arquiteturas CUDA configuráveis:** `ARG CMAKE_CUDA_ARCHITECTURES="61;75;86"` mantém portabilidade por padrão e permite `--build-arg CMAKE_CUDA_ARCHITECTURES=61` na Pascal GTX 1050 do `obizero`.
-* **Cache BuildKit:** `--mount=type=cache` para `/usr/local/cargo/registry`, `/usr/local/cargo/git`, `/root/.cache/ort.pyke.io` e `/app/target`, copiando `/app/target/release/gralha` para `/tmp/gralha-bin` e eventuais `libonnxruntime*.so*` para `/tmp/ort-libs/` dentro do mesmo `RUN`.
+* **Cache BuildKit isolado:** `--mount=type=cache` para `/usr/local/cargo/registry`, `/usr/local/cargo/git`, `/root/.cache/ort.pyke.io` e `id=gralha-trixie-target` em `/app/target` (evitando contaminação por objetos GCC 11 antigos), copiando `/app/target/release/gralha` para `/tmp/gralha-bin` e eventuais `libonnxruntime*.so*` para `/tmp/ort-libs/` dentro do mesmo `RUN`.
 
 ---
 
