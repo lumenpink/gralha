@@ -1,6 +1,8 @@
 # SPEC.md — Especificação Arquitetural do `gralha`
 
-> Documento de especificação técnica do projeto **gralha**, sucessor em Rust da **Estação de Aulas** (`estacao_aulas/ROADMAP_RS.md`), ampliado com **isolamento multiusuário**, **autenticação integrada ao Authelia + LLDAP**, **ingestão via WebDAV** e **conformidade estrita GOST/Lilya v2.2.0 (`lunokhod` 27/27)**.
+> Documento de especificação técnica do projeto **gralha**, sucessor em Rust da **Estação de Aulas** (`estacao_aulas/ROADMAP_RS.md`), ampliado com **isolamento multiusuário**, **autenticação integrada ao Authelia + LLDAP**, **ingestão via WebDAV** e **conformidade GOST 3.1.0 / GOSPLAN 1.1.0 / Kollontai 2.3.0 / Lilya 2.3.0**.
+
+Manual voltado às usuárias finais em [`docs/user/guia-uso.md`](docs/user/guia-uso.md); guia operacional de produção em [`docs/dev/deploy-obizero.md`](docs/dev/deploy-obizero.md).
 
 ---
 

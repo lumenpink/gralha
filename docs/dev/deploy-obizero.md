@@ -1,0 +1,67 @@
+# Deploy no `obizero` (Docker + GPU + Caddy + Authelia + LLDAP)
+
+Guia operacional para publicar o `gralha` no servidor `obizero` (`GTX 1050 4 GB VRAM`) atrás do Caddy com SSO via Authelia e montagem WebDAV autenticada via `Remote-User` (Authelia forward-auth sobre LLDAP) ou fallback LLDAP direto.
+
+## 1. Política de Tags OCI (SemVer Determinística)
+
+Conforme a diretriz **Lilya 2.3.0 §6.2**, a esteira e o `compose.yaml` **não utilizam** tags mutáveis como `:latest`. A tag da imagem OCI é derivada diretamente do arquivo `VERSION` normalizando `+` para `-`, pois a especificação OCI não aceita o caractere `+` em tags de imagem:
+
+```sh
+OCI_TAG=$(tr '+' '-' < VERSION | tr -d '[:space:]')
+# Exemplo: 0.1.0-dev.12+20261206.abc1234 -> 0.1.0-dev.12-20261206.abc1234
+```
+
+*Decisão registrada para a Natasha:* Optamos pela substituição determinística `+` → `-` em vez de truncar o hash de build, preservando rastreabilidade exata entre o container em execução e o commit correspondente na `gambi.2lp.in`.
+
+## 2. Volumes em Produção (`tulipa-infra`)
+
+Para manter os pesos e arquivos operacionais fora do repositório `tulipa-infra` (cobertos por `**/data/` e `**/cache/` no `.gitignore`), a stack monta:
+
+- `./data:/app/data` (SQLite WAL e acervo por usuária — alvo de backup)
+- `./cache/models:/app/models` (pesos Whisper GGUF, Silero VAD, ONNX diarização e `fastembed`)
+- `./cache/logs:/app/logs` (logs rotativos)
+
+## 3. Snippet do Caddyfile (`gralha.<dominio>`)
+
+Segue o padrão de `mocambo.{$DOMAIN:lohn.in}`: clientes WebDAV nativos recebem `401 Basic` quando sem `Authorization` e, ao enviarem Basic Auth, o Authelia (`aaa:9091`) valida no LLDAP e injeta `Remote-User` para o `gralha`.
+
+```caddy
+gralha.{$DOMAIN:lohn.in} {
+	import vpn_only
+
+	handle /healthz {
+		reverse_proxy gralha:7860
+	}
+
+	@dav_unauth {
+		path /dav*
+		not header Authorization *
+		not header Cookie *authelia_session*
+	}
+	handle @dav_unauth {
+		header WWW-Authenticate `Basic realm="Gralha WebDAV"`
+		respond "Unauthorized" 401
+	}
+
+	handle {
+		forward_auth aaa:9091 {
+			uri /api/authz/forward-auth
+			copy_headers Remote-User Remote-Groups Remote-Name Remote-Email
+		}
+		reverse_proxy gralha:7860
+	}
+
+	handle_errors {
+		@browser {
+			expression `{err.status_code} == 401`
+			not path /dav*
+			not header Authorization *
+		}
+		redir @browser https://auth.{labels.1}.{labels.0}/?rd={scheme}://{host}{uri}
+	}
+}
+```
+
+## 4. Montagem da Pasta de Ingestão (WebDAV)
+
+Veja o passo a passo voltado às usuárias finais em [`docs/user/guia-uso.md`](../user/guia-uso.md).
