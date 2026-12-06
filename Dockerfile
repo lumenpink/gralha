@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM nvidia/cuda:12.4.1-devel-ubuntu22.04 AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -17,10 +18,18 @@ COPY docs ./docs
 COPY site ./site
 
 ARG GRALHA_FEATURES="whisper-cuda,onnx"
-ENV CMAKE_CUDA_ARCHITECTURES="61;75;86"
-RUN cargo build --release --features "${GRALHA_FEATURES}" && \
-    mkdir -p /tmp/ort-libs && \
-    find /app/target/release -maxdepth 2 -name 'libonnxruntime*.so*' -exec cp -a {} /tmp/ort-libs/ \; || true
+ARG CMAKE_CUDA_ARCHITECTURES="61;75;86"
+ENV CMAKE_CUDA_ARCHITECTURES=${CMAKE_CUDA_ARCHITECTURES}
+
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/root/.cache/ort.pyke.io \
+    --mount=type=cache,target=/app/target \
+    set -eu; \
+    cargo build --release --features "${GRALHA_FEATURES}"; \
+    cp /app/target/release/gralha /tmp/gralha-bin; \
+    mkdir -p /tmp/ort-libs; \
+    find /app/target/release -maxdepth 3 -name 'libonnxruntime*.so*' -exec cp -a {} /tmp/ort-libs/ \;
 
 FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
 
@@ -33,7 +42,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     chown -R 1000:1000 /app
 
 WORKDIR /app
-COPY --from=builder /app/target/release/gralha /usr/local/bin/gralha
+COPY --from=builder /tmp/gralha-bin /usr/local/bin/gralha
 COPY --from=builder /tmp/ort-libs/ /usr/local/lib/
 RUN ldconfig
 
