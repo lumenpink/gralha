@@ -59,4 +59,12 @@ fn dockerfile_uses_debian_trixie_with_cuda124_abi() {
         df.contains("NVIDIA_DRIVER_CAPABILITIES=compute,utility"),
         "Runtime deve declarar NVIDIA_DRIVER_CAPABILITIES=compute,utility"
     );
+    let builder_section = df
+        .split("\nFROM debian:trixie-slim\n")
+        .next()
+        .expect("seção builder presente");
+    assert!(
+        builder_section.split_whitespace().any(|tok| tok == "make"),
+        "Stage builder deve instalar o pacote 'make' para o CMake Unix Makefiles"
+    );
 }
