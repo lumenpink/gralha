@@ -1,21 +1,61 @@
 name: CI
 
 on:
-push:
-branches: [main]
-pull_request:
+  push:
+    branches: [main]
+    tags:
+      - 'v*'
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
 
 concurrency:
-group: ${{ github.workflow }}-${{ github.ref }}
-cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-check:
-runs-on: ubuntu-latest
-steps:
-- uses: actions/checkout@v4
-- name: GOST Compliance Audit
-run: |
-if command -v cccp >/dev/null 2>&1; then
-cccp check --strict
-fi
+  check:
+    name: "Checks, Tests & Quality Gates"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: "Format Check"
+        run: cargo fmt --check
+
+      - name: "Clippy Check (Zero Warnings)"
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: "Run Unit & Integration Tests"
+        run: cargo test --all-targets
+
+      - name: "GOST / Lilya Compliance Audit"
+        run: |
+          if command -v lunokhod >/dev/null 2>&1; then
+            lunokhod check --strict --lang pt-br
+          elif command -v cccp >/dev/null 2>&1; then
+            cccp check --strict
+          fi
+
+  build-docker:
+    name: "Container — Build & Push (obizero)"
+    runs-on: ubuntu-latest
+    needs: [check]
+    if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: "Build Docker Image"
+        run: docker build -t gambi.2lp.in/lumen/gralha:latest -f ./Dockerfile .
+
+      - name: "Push Image to gambi.2lp.in"
+        if: env.GAMBI_TOKEN != ''
+        env:
+          GAMBI_TOKEN: ${{ secrets.GAMBI_2LP_IN_TOKEN || secrets.GIT_2LP_TOKEN }}
+        run: |
+          echo "$GAMBI_TOKEN" | docker login -u lumen --password-stdin gambi.2lp.in
+          docker push gambi.2lp.in/lumen/gralha:latest

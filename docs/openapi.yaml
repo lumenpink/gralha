@@ -1,0 +1,148 @@
+openapi: 3.1.0
+info:
+  title: Gralha API
+  version: 0.1.0
+  description: API REST multiusuária de transcrição, diarização, busca semântica e resumo pedagógico de aulas.
+servers:
+  - url: http://127.0.0.1:7860
+paths:
+  /healthz:
+    get:
+      summary: Verificação de saúde do serviço
+      responses:
+        '200':
+          description: Serviço operacional
+  /api/me:
+    get:
+      summary: Retorna perfil e preferências da usuária autenticada
+      responses:
+        '200':
+          description: Perfil da usuária
+        '401':
+          description: Não autenticada
+  /api/me/preferences:
+    patch:
+      summary: Atualiza o rótulo do falante dominante da usuária
+      responses:
+        '200':
+          description: Preferências atualizadas
+  /api/status/stream:
+    get:
+      summary: Stream SSE de telemetria filtrado para a usuária autenticada
+      responses:
+        '200':
+          description: Stream text/event-stream
+  /api/search:
+    get:
+      summary: Busca semântica isolada nos chunks da usuária
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 5
+      responses:
+        '200':
+          description: Trechos mais relevantes
+  /api/lessons:
+    get:
+      summary: Lista aulas processadas da usuária
+      responses:
+        '200':
+          description: Lista de aulas
+  /api/lessons/{stem}/json:
+    get:
+      summary: Retorna transcrição estruturada em JSON (contrato v1)
+      parameters:
+        - name: stem
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: JSON da transcrição
+  /api/lessons/{stem}/txt:
+    get:
+      summary: Retorna transcrição em texto formatado ou puro
+      parameters:
+        - name: stem
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: mode
+          in: query
+          schema:
+            type: string
+            enum: [formatted, raw]
+      responses:
+        '200':
+          description: Texto plano
+  /api/lessons/{stem}/summary:
+    get:
+      summary: Retorna resumo pedagógico em Markdown
+      parameters:
+        - name: stem
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Conteúdo Markdown
+  /api/lessons/{stem}/summarize:
+    post:
+      summary: Gera ou regenera resumo pedagógico via Ollama
+      parameters:
+        - name: stem
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Resumo atualizado
+  /api/audio/{filename}:
+    get:
+      summary: Streaming de áudio com suporte a HTTP 206 Partial Content
+      parameters:
+        - name: filename
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Áudio completo
+        '206':
+          description: Trecho parcial (Range)
+  /api/admin/logs:
+    get:
+      summary: Últimas linhas do log (somente admin)
+      responses:
+        '200':
+          description: Linhas de log
+        '403':
+          description: Acesso restrito a administradoras
+  /api/admin/queue:
+    get:
+      summary: Estado atual da fila global de GPU (somente admin)
+      responses:
+        '200':
+          description: Lista de jobs
+        '403':
+          description: Acesso restrito a administradoras
+  /api/admin/health:
+    get:
+      summary: Diagnóstico de Ollama, LLDAP e modelos (somente admin)
+      responses:
+        '200':
+          description: Status dos subsistemas
+        '403':
+          description: Acesso restrito a administradoras

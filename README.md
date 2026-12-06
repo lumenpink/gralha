@@ -1,10 +1,21 @@
 # gralha
 
-Estação multiusuária de transcrição em GPU, diarização de falantes, busca semântica local e resumo pedagógico de aulas em Rust, com suporte a montagem da pasta de ingestão (`entrada/`) via WebDAV.
+Estação multiusuária local em Rust para ingestão via WebDAV, transcrição em GPU (`whisper.cpp`), diarização ONNX, busca semântica em SQLite e resumo pedagógico via Ollama.
 
-Baseado nas especificações de `estacao_aulas/ROADMAP_RS.md` e em conformidade com o perfil GOST **Lilya** (`v2.2.0`).
+## Documentação
+
+- [Especificação Arquitetural (SPEC.md)](SPEC.md)
+- [Contrato OpenAPI 3.1 (docs/openapi.yaml)](docs/openapi.yaml)
+- [Guia de Deploy (obizero / Docker + Authelia)](docs/deploy-obizero.md)
+
+## Comandos Principais
+
+```bash
+cargo run -- download-models
+cargo run -- serve
+```
 
 ---
 
 Orgulhosamente produzido por uma [travesti latina](https://travesti.2lp.in/pt/) 🏳️‍⚧️ :)  
-gralha v0.1.0-dev.1 • por [Lumen Pink](https://lumen.pink) • Brasil 🇧🇷 • [GPL-3.0](LICENSE)
+gralha v0.0.1-dev.1 • por [Lumen Pink](https://lumen.pink) • Brasil 🇧🇷 • [GPL-3.0](LICENSE)

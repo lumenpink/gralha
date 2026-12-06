@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use gralha::config::AppConfig;
-use gralha::downloader::{default_model_specs, download_resilient, DownloadOptions};
-use gralha::telemetry::TelemetryHub;
+use gralha::infra::config::AppConfig;
+use gralha::infra::downloader::{default_model_specs, download_resilient, DownloadOptions};
+use gralha::infra::telemetry::TelemetryHub;
 use tracing_subscriber::EnvFilter;
 
 const VERSION_STR: &str = include_str!("../VERSION");
@@ -43,6 +43,15 @@ enum Commands {
         #[arg(long)]
         user: Option<String>,
     },
+    /// Importa um acervo existente da v1 (estacao_aulas) para uma usuária
+    ImportV1 {
+        /// Nome da usuária destino
+        #[arg(long)]
+        user: String,
+        /// Caminho do diretório raiz da v1
+        #[arg(long)]
+        from: PathBuf,
+    },
 }
 
 #[tokio::main]
@@ -70,7 +79,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
         Commands::Serve => {
-            tracing::info!(bind = %cfg.bind_addr, "gralha pronto (servidor Web/WebDAV será conectado na Fase 2)");
+            tracing::info!(bind = %cfg.bind_addr, "gralha pronto (servidor Web/WebDAV será conectado na Fase 5)");
         }
         Commands::Summarize { user, stem } => {
             let _ = cfg.ensure_user_dirs(&user)?;
@@ -81,6 +90,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = cfg.ensure_user_dirs(u)?;
             }
             tracing::info!(?user, "reindexação vetorial será conectada na Fase 4");
+        }
+        Commands::ImportV1 { user, from } => {
+            let _ = cfg.ensure_user_dirs(&user)?;
+            tracing::info!(%user, from = %from.display(), "importação v1 será conectada na Fase 4");
         }
     }
 

@@ -9,8 +9,8 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::config::WhisperVariant;
-use crate::telemetry::{TelemetryEvent, TelemetryHub};
+use crate::infra::config::WhisperVariant;
+use crate::infra::telemetry::{TelemetryEvent, TelemetryHub};
 
 /// Erros do baixador resiliente de modelos.
 #[derive(Debug, Error)]

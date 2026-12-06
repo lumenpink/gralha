@@ -1,0 +1,32 @@
+services:
+  gralha:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: gambi.2lp.in/lumen/gralha:latest
+    container_name: gralha
+    restart: unless-stopped
+    user: "1000:1000"
+    ports:
+      - "7860:7860"
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
+      - ./logs:/app/logs
+      - ./config.toml:/app/config.toml:ro
+    environment:
+      - RUST_LOG=gralha=info
+      - GRALHA_BIND_ADDR=0.0.0.0:7860
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7860/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

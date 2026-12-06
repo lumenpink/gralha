@@ -1,3 +1,2 @@
-pub mod config;
-pub mod downloader;
-pub mod telemetry;
+pub mod domain;
+pub mod infra;

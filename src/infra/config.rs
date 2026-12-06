@@ -3,11 +3,13 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::domain::user::{UserDomainError, Username};
+
 /// Erros de carregamento e validação da configuração do Gralha.
 #[derive(Debug, Error)]
 pub enum ConfigError {
-    #[error("nome de usuária inválido: '{0}'")]
-    InvalidUsername(String),
+    #[error(transparent)]
+    User(#[from] UserDomainError),
     #[error("falha de I/O ao criar diretórios: {0}")]
     Io(#[from] std::io::Error),
     #[error("falha ao interpretar config.toml: {0}")]
@@ -43,25 +45,53 @@ impl WhisperVariant {
     }
 }
 
-/// Configuração de autenticação multiusuário (Authelia + LDAP para WebDAV).
+/// Configuração de autenticação multiusuário (Authelia + LLDAP read-only para WebDAV).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AuthConfig {
-    pub trusted_proxy_headers: bool,
+    pub trusted_proxy_cidrs: Vec<String>,
     pub proxy_user_header: String,
+    pub proxy_groups_header: String,
+    pub proxy_name_header: String,
+    pub proxy_email_header: String,
+    pub admin_groups: Vec<String>,
+    pub dev_default_user: Option<String>,
     pub ldap_url: Option<String>,
     pub ldap_base_dn: Option<String>,
-    pub ldap_bind_template: Option<String>,
+    pub ldap_users_dn: String,
+    pub ldap_bind_dn: Option<String>,
+    pub ldap_bind_password: Option<String>,
+    pub ldap_required_group: Option<String>,
+    pub ldap_cache_ttl_secs: u64,
 }
 
 impl Default for AuthConfig {
     fn default() -> Self {
         Self {
-            trusted_proxy_headers: true,
+            trusted_proxy_cidrs: vec![
+                "127.0.0.1/32".to_string(),
+                "::1/128".to_string(),
+                "172.16.0.0/12".to_string(),
+                "10.0.0.0/8".to_string(),
+                "100.64.0.0/10".to_string(),
+            ],
             proxy_user_header: "Remote-User".to_string(),
+            proxy_groups_header: "Remote-Groups".to_string(),
+            proxy_name_header: "Remote-Name".to_string(),
+            proxy_email_header: "Remote-Email".to_string(),
+            admin_groups: vec![
+                "admins".to_string(),
+                "admin".to_string(),
+                "lldap_admin".to_string(),
+            ],
+            dev_default_user: None,
             ldap_url: None,
             ldap_base_dn: None,
-            ldap_bind_template: None,
+            ldap_users_dn: "ou=people".to_string(),
+            ldap_bind_dn: None,
+            ldap_bind_password: None,
+            ldap_required_group: None,
+            ldap_cache_ttl_secs: 120,
         }
     }
 }
@@ -88,6 +118,7 @@ pub struct AppConfig {
     pub ollama_model: String,
     pub ollama_num_ctx: usize,
     pub whisper_variant: WhisperVariant,
+    pub default_speaker_label: String,
     pub auth: AuthConfig,
 }
 
@@ -100,6 +131,7 @@ impl Default for AppConfig {
             ollama_model: "qwen2.5:3b".to_string(),
             ollama_num_ctx: 8192,
             whisper_variant: WhisperVariant::Q5_0,
+            default_speaker_label: "Professora".to_string(),
             auth: AuthConfig::default(),
         }
     }
@@ -147,8 +179,28 @@ impl AppConfig {
                 self.ollama_num_ctx = ctx;
             }
         }
+        if let Ok(v) = std::env::var("GRALHA_DEFAULT_SPEAKER_LABEL") {
+            if !v.trim().is_empty() {
+                self.default_speaker_label = v;
+            }
+        }
+        if let Ok(v) = std::env::var("GRALHA_DEV_DEFAULT_USER") {
+            self.auth.dev_default_user = (!v.trim().is_empty()).then_some(v);
+        }
         if let Ok(v) = std::env::var("GRALHA_LDAP_URL") {
             self.auth.ldap_url = Some(v);
+        }
+        if let Ok(v) = std::env::var("GRALHA_LDAP_BASE_DN") {
+            self.auth.ldap_base_dn = Some(v);
+        }
+        if let Ok(v) = std::env::var("GRALHA_LDAP_BIND_DN") {
+            self.auth.ldap_bind_dn = Some(v);
+        }
+        if let Ok(v) = std::env::var("GRALHA_LDAP_BIND_PASSWORD") {
+            self.auth.ldap_bind_password = Some(v);
+        }
+        if let Ok(v) = std::env::var("GRALHA_LDAP_REQUIRED_GROUP") {
+            self.auth.ldap_required_group = (!v.trim().is_empty()).then_some(v);
         }
     }
 
@@ -156,6 +208,12 @@ impl AppConfig {
     #[must_use]
     pub fn models_dir(&self) -> PathBuf {
         self.base_dir.join("models")
+    }
+
+    /// Caminho da raiz de dados isolados por usuária.
+    #[must_use]
+    pub fn users_root_dir(&self) -> PathBuf {
+        self.base_dir.join("data").join("users")
     }
 
     /// Caminho do banco SQLite único.
@@ -168,7 +226,7 @@ impl AppConfig {
     pub fn ensure_base_dirs(&self) -> Result<(), ConfigError> {
         let dirs = [
             self.base_dir.join("data"),
-            self.base_dir.join("data").join("users"),
+            self.users_root_dir(),
             self.models_dir().join("whisper"),
             self.models_dir().join("diarization"),
             self.models_dir().join("embeddings"),
@@ -182,8 +240,8 @@ impl AppConfig {
 
     /// Garante a criação da árvore isolada de uma usuária após validar o identificador.
     pub fn ensure_user_dirs(&self, username: &str) -> Result<UserDirs, ConfigError> {
-        validate_username(username)?;
-        let root = self.base_dir.join("data").join("users").join(username);
+        let valid = Username::parse(username)?;
+        let root = self.users_root_dir().join(valid.as_str());
         let dirs = UserDirs {
             entrada: root.join("entrada"),
             entrada_erro: root.join("entrada_erro"),
@@ -205,19 +263,4 @@ impl AppConfig {
         }
         Ok(dirs)
     }
-}
-
-/// Bloqueia path traversal e caracteres inválidos em nomes de usuária.
-fn validate_username(username: &str) -> Result<(), ConfigError> {
-    let valid = !username.is_empty()
-        && username.len() <= 64
-        && username
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-        && !username.starts_with('.')
-        && !username.contains("..");
-    if !valid {
-        return Err(ConfigError::InvalidUsername(username.to_string()));
-    }
-    Ok(())
 }

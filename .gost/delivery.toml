@@ -1,0 +1,10 @@
+# Manifesto Declarativo de Continuous Deployment (CD) — Gralha
+[sites]
+target = "cloudflare-pages"
+domain = "gralha.2lp.in"
+dir = "site"
+
+[services]
+stack = "gralha"
+node = "obizero"
+healthz = "http://127.0.0.1:7860/healthz"

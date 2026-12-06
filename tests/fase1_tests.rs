@@ -2,9 +2,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use gralha::config::{AppConfig, WhisperVariant};
-use gralha::downloader::{default_model_specs, download_resilient, DownloadOptions, DownloadSpec};
-use gralha::telemetry::{TelemetryEvent, TelemetryHub};
+use gralha::domain::user::{UserPreferences, Username};
+use gralha::infra::config::{AppConfig, WhisperVariant};
+use gralha::infra::downloader::{
+    default_model_specs, download_resilient, DownloadOptions, DownloadSpec,
+};
+use gralha::infra::telemetry::{TelemetryEvent, TelemetryHub};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -38,6 +41,9 @@ fn config_rejects_path_traversal_usernames() {
     assert!(cfg.ensure_user_dirs("../etc").is_err());
     assert!(cfg.ensure_user_dirs("a/b").is_err());
     assert!(cfg.ensure_user_dirs("").is_err());
+    assert!(Username::parse("lumen").is_ok());
+    assert!(UserPreferences::with_speaker_label("Docente").is_ok());
+    assert!(UserPreferences::with_speaker_label("   ").is_err());
 }
 
 #[test]
@@ -79,7 +85,6 @@ async fn downloader_resumes_from_partial_file_and_writes_verified_manifest() {
     let tmp = TempDir::new().expect("tempdir");
     let dest = tmp.path().join("model.bin");
     let part = tmp.path().join("model.bin.part");
-    // Pre-populate first 500 bytes in .part to test HTTP Range resumption
     std::fs::write(&part, &payload[..500]).expect("write .part");
 
     let requests = Arc::new(AtomicUsize::new(0));
@@ -148,7 +153,6 @@ async fn downloader_resumes_from_partial_file_and_writes_verified_manifest() {
     assert!(tmp.path().join("model.bin.verified.json").exists());
     assert_eq!(requests.load(Ordering::SeqCst), 1);
 
-    // Second call must hit .verified.json fast-path without hitting server
     download_resilient(&spec, &opts, None)
         .await
         .expect("fast-path should succeed");
