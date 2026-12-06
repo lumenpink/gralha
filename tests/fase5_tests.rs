@@ -46,6 +46,7 @@ fn setup_app(tmp: &TempDir) -> (axum::Router, Arc<AppConfig>, Arc<Database>) {
     cfg.ensure_base_dirs().unwrap();
     let db = Arc::new(Database::open(cfg.database_path()).unwrap());
     let embedder = Arc::new(HashFallbackEmbedder);
+    let queue_notify = Arc::new(Notify::new());
     let state = ApiState {
         cfg: cfg.clone(),
         db: db.clone(),
@@ -53,12 +54,14 @@ fn setup_app(tmp: &TempDir) -> (axum::Router, Arc<AppConfig>, Arc<Database>) {
         embedder,
         summarizer: Arc::new(DummySummarizer),
         log_buffer: LogBuffer::new(32),
+        queue_notify: queue_notify.clone(),
+        http_client: reqwest::Client::new(),
     };
     let ldap = Arc::new(CachedLdapAuth::new(
         Arc::new(DummyLdap),
         Duration::from_secs(60),
     ));
-    let app = build_app_router(state, ldap, Arc::new(Notify::new()));
+    let app = build_app_router(state, ldap, queue_notify);
     (app, cfg, db)
 }
 

@@ -46,8 +46,48 @@ pub fn export_and_archive(
         .map(|s| s.to_string_lossy().to_string())
         .ok_or(ExportError::InvalidFilename)?;
 
+    write_transcript_outputs(&final_name, &stem, user_dirs, segments, dominant_label)?;
+
+    Ok(archived_path)
+}
+
+/// Exporta JSON, TXT formatado e TXT puro sem copiar nem arquivar o áudio em `acervo_audios/`.
+/// Retorna `(final_audio_name, stem)`.
+pub fn export_transcripts_without_archiving(
+    orig_name: &str,
+    user_dirs: &UserDirs,
+    segments: &[TranscriptSegment],
+    dominant_label: &str,
+) -> Result<(String, String), ExportError> {
+    let ts = Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let final_name = non_colliding_filename(orig_name, &ts, |candidate| {
+        let stem = Path::new(candidate)
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| candidate.to_string());
+        user_dirs
+            .transcricoes_json
+            .join(format!("{stem}.json"))
+            .exists()
+    });
+    let stem = Path::new(&final_name)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .ok_or(ExportError::InvalidFilename)?;
+
+    write_transcript_outputs(&final_name, &stem, user_dirs, segments, dominant_label)?;
+    Ok((final_name, stem))
+}
+
+fn write_transcript_outputs(
+    final_audio_name: &str,
+    stem: &str,
+    user_dirs: &UserDirs,
+    segments: &[TranscriptSegment],
+    dominant_label: &str,
+) -> Result<(), ExportError> {
     let doc = TranscriptDocument {
-        arquivo_audio: final_name,
+        arquivo_audio: final_audio_name.to_string(),
         data_processamento: Local::now().to_rfc3339(),
         segmentos: segments.to_vec(),
     };
@@ -72,8 +112,7 @@ pub fn export_and_archive(
             raw.as_bytes(),
         )?;
     }
-
-    Ok(archived_path)
+    Ok(())
 }
 
 /// Grava arquivo via `.tmp` + `rename` atômico no mesmo diretório.

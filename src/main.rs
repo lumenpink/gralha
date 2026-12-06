@@ -256,6 +256,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Duration::from_secs(cfg.auth.ldap_cache_ttl_secs),
             ));
 
+            let http_client = reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new());
             let api_state = ApiState {
                 cfg: Arc::clone(&cfg),
                 db,
@@ -263,6 +267,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 embedder,
                 summarizer,
                 log_buffer,
+                queue_notify: Arc::clone(&queue_notify),
+                http_client,
             };
             let app = build_app_router(api_state, ldap_cache, queue_notify);
 

@@ -22,6 +22,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::StreamExt as _;
+use tokio::io::AsyncWriteExt as _;
 use tokio::sync::Notify;
 
 use crate::domain::chunking::build_chunks;
@@ -34,7 +36,9 @@ use crate::infra::audio::decode_to_pcm_f32_16k;
 use crate::infra::config::AppConfig;
 use crate::infra::db::Database;
 use crate::infra::telemetry::{TelemetryEvent, TelemetryHub};
-use crate::pipeline::export::{atomic_write, export_and_archive};
+use crate::pipeline::export::{
+    atomic_write, export_and_archive, export_transcripts_without_archiving,
+};
 use crate::pipeline::watcher::{quarantine_file, wait_until_file_stable};
 
 /// Conjunto de motores injetáveis do pipeline (permite fakes determinísticos em testes).
@@ -90,9 +94,16 @@ impl PipelineWorker {
             .map_err(|e| e.to_string())?;
         let entrada_path = user_dirs.entrada.join(&job.filename);
 
-        let result = self
-            .run_job_pipeline(&job.user_id, &job.filename, &entrada_path, &user_dirs)
-            .await;
+        let result = match job.mocambo_sha256.as_deref() {
+            Some(sha) => {
+                self.run_mocambo_job_pipeline(&job.user_id, &job.filename, sha, &user_dirs)
+                    .await
+            }
+            None => {
+                self.run_local_job_pipeline(&job.user_id, &job.filename, &entrada_path, &user_dirs)
+                    .await
+            }
+        };
 
         match result {
             Ok(()) => {
@@ -116,7 +127,10 @@ impl PipelineWorker {
                     .db
                     .record_job_failure(job.id, &err_msg)
                     .map_err(|e| e.to_string())?;
-                if next_status == JobStatus::Quarantined && entrada_path.exists() {
+                if job.mocambo_sha256.is_none()
+                    && next_status == JobStatus::Quarantined
+                    && entrada_path.exists()
+                {
                     if let Err(q_err) =
                         quarantine_file(&entrada_path, &user_dirs.entrada_erro, &err_msg)
                     {
@@ -135,7 +149,72 @@ impl PipelineWorker {
         Ok(true)
     }
 
-    async fn run_job_pipeline(
+    async fn run_mocambo_job_pipeline(
+        &self,
+        user_id: &str,
+        filename: &str,
+        sha256: &str,
+        user_dirs: &crate::infra::config::UserDirs,
+    ) -> Result<(), String> {
+        let base_url = self
+            .cfg
+            .mocambo_url
+            .as_deref()
+            .ok_or_else(|| "GRALHA_MOCAMBO_URL não configurado".to_string())?;
+        let token = self
+            .cfg
+            .internal_api_token
+            .as_deref()
+            .ok_or_else(|| "GRALHA_INTERNAL_API_TOKEN não configurado".to_string())?;
+
+        let data_dir = self.cfg.base_dir.join("data");
+        std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
+        let tmp_dir = tempfile::Builder::new()
+            .prefix(".mocambo_tmp_")
+            .tempdir_in(&data_dir)
+            .map_err(|e| format!("falha ao criar diretório temporário: {e}"))?;
+        let tmp_audio = tmp_dir.path().join(filename);
+
+        self.publish_stage(user_id, filename, "Baixando áudio do Mocambo", 0);
+        let url = format!("{base_url}/api/internal/files/by-hash/{sha256}");
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .map_err(|e| format!("falha ao criar cliente HTTP: {e}"))?;
+        let resp = client
+            .get(&url)
+            .bearer_auth(token)
+            .header("X-User", user_id)
+            .send()
+            .await
+            .map_err(|e| format!("falha ao requisitar áudio no Mocambo: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!(
+                "Mocambo retornou HTTP {} para hash {sha256}",
+                resp.status()
+            ));
+        }
+
+        let mut file = tokio::fs::File::create(&tmp_audio)
+            .await
+            .map_err(|e| format!("falha ao criar arquivo temporário: {e}"))?;
+        let mut stream = resp.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let bytes = chunk.map_err(|e| format!("erro no download do Mocambo: {e}"))?;
+            file.write_all(&bytes)
+                .await
+                .map_err(|e| format!("erro ao gravar temporário: {e}"))?;
+        }
+        file.flush()
+            .await
+            .map_err(|e| format!("erro ao finalizar temporário: {e}"))?;
+        drop(file);
+
+        self.execute_pipeline_core(user_id, filename, &tmp_audio, user_dirs, Some(sha256))
+            .await
+    }
+
+    async fn run_local_job_pipeline(
         &self,
         user_id: &str,
         filename: &str,
@@ -145,9 +224,20 @@ impl PipelineWorker {
         if !wait_until_file_stable(entrada_path, self.stability_interval).await {
             return Err(format!("arquivo '{filename}' indisponível ou instável"));
         }
+        self.execute_pipeline_core(user_id, filename, entrada_path, user_dirs, None)
+            .await
+    }
 
+    async fn execute_pipeline_core(
+        &self,
+        user_id: &str,
+        filename: &str,
+        audio_path: &Path,
+        user_dirs: &crate::infra::config::UserDirs,
+        mocambo_sha256: Option<&str>,
+    ) -> Result<(), String> {
         self.publish_stage(user_id, filename, "Decodificando áudio (FFmpeg)", 0);
-        let decoded = decode_to_pcm_f32_16k(entrada_path)
+        let decoded = decode_to_pcm_f32_16k(audio_path)
             .await
             .map_err(|e| e.to_string())?;
 
@@ -213,16 +303,23 @@ impl PipelineWorker {
             .unwrap_or_else(|| self.cfg.default_speaker_label.clone());
 
         self.publish_stage(user_id, filename, "Exportando e indexando", 85);
-        let archived_path = export_and_archive(entrada_path, user_dirs, &segments, &dominant_label)
-            .map_err(|e| e.to_string())?;
-        let final_audio_name = archived_path
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| filename.to_string());
-        let stem = archived_path
-            .file_stem()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| final_audio_name.clone());
+        let (final_audio_name, stem) = if mocambo_sha256.is_some() {
+            export_transcripts_without_archiving(filename, user_dirs, &segments, &dominant_label)
+                .map_err(|e| e.to_string())?
+        } else {
+            let archived_path =
+                export_and_archive(audio_path, user_dirs, &segments, &dominant_label)
+                    .map_err(|e| e.to_string())?;
+            let final_audio_name = archived_path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| filename.to_string());
+            let stem = archived_path
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| final_audio_name.clone());
+            (final_audio_name, stem)
+        };
 
         // Etapa 3/3 — Chunking + Embeddings + SQLite
         let chunks = build_chunks(&final_audio_name, &segments, &dominant_label);
@@ -272,12 +369,13 @@ impl PipelineWorker {
         }
 
         self.db
-            .upsert_lesson(
+            .upsert_lesson_with_mocambo(
                 user_id,
                 &stem,
                 &final_audio_name,
                 Some(decoded.duration_secs),
                 has_summary,
+                mocambo_sha256,
             )
             .map_err(|e| e.to_string())?;
 

@@ -12,14 +12,16 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use tokio::sync::Notify;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt as _;
 use tower::ServiceExt as _;
 use tower_http::services::ServeFile;
 
+use crate::domain::job::is_supported_audio_filename;
 use crate::domain::ports::{Embedder, Summarizer};
 use crate::domain::transcript::{render_formatted_txt, render_raw_txt, TranscriptDocument};
-use crate::domain::user::UserPreferences;
+use crate::domain::user::{UserPreferences, Username};
 use crate::infra::auth::{extract_web_user, AuthError, AuthenticatedUser};
 use crate::infra::config::AppConfig;
 use crate::infra::db::Database;
@@ -41,6 +43,8 @@ pub struct ApiState {
     pub embedder: Arc<dyn Embedder>,
     pub summarizer: Arc<dyn Summarizer>,
     pub log_buffer: LogBuffer,
+    pub queue_notify: Arc<Notify>,
+    pub http_client: reqwest::Client,
 }
 
 #[derive(Serialize)]
@@ -75,6 +79,15 @@ struct LogsQuery {
     tail: Option<usize>,
 }
 
+#[derive(Deserialize)]
+struct InternalIngestReq {
+    user_id: String,
+    sha256: String,
+    #[serde(default)]
+    file_id: Option<serde_json::Value>,
+    filename: String,
+}
+
 #[derive(Serialize)]
 struct JsonLessonResponse {
     dominant_speaker_label: String,
@@ -98,6 +111,7 @@ pub fn api_router(state: ApiState) -> Router {
         .route("/api/lessons/{stem}/summary", get(get_lesson_summary))
         .route("/api/lessons/{stem}/summarize", post(post_lesson_summarize))
         .route("/api/audio/{filename}", get(stream_audio))
+        .route("/api/internal/ingest", post(post_internal_ingest))
         .route("/api/admin/logs", get(admin_logs))
         .route("/api/admin/queue", get(admin_queue))
         .route("/api/admin/health", get(admin_health))
@@ -452,6 +466,101 @@ async fn post_lesson_summarize(
     })))
 }
 
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+async fn post_internal_ingest(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    Json(body): Json<InternalIngestReq>,
+) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, String)> {
+    let expected = state
+        .cfg
+        .internal_api_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or((
+            StatusCode::UNAUTHORIZED,
+            "token interno não configurado".to_string(),
+        ))?;
+
+    let provided = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|raw| raw.strip_prefix("Bearer "))
+        .map(str::trim)
+        .ok_or((
+            StatusCode::UNAUTHORIZED,
+            "Authorization Bearer obrigatório".to_string(),
+        ))?;
+
+    if !constant_time_eq(provided.as_bytes(), expected.as_bytes()) {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            "token interno inválido".to_string(),
+        ));
+    }
+
+    let valid_user = Username::parse(&body.user_id)
+        .map_err(|e| (StatusCode::BAD_REQUEST, format!("user_id inválido: {e}")))?;
+    let sha_clean = body.sha256.trim();
+    if sha_clean.is_empty()
+        || !sha_clean
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err((StatusCode::BAD_REQUEST, "sha256 inválido".to_string()));
+    }
+    let fname_clean = body.filename.trim();
+    validate_safe_segment(fname_clean)?;
+    if !is_supported_audio_filename(fname_clean) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "extensão de áudio não suportada".to_string(),
+        ));
+    }
+
+    state
+        .db
+        .ensure_user(
+            valid_user.as_str(),
+            None,
+            None,
+            &state.cfg.default_speaker_label,
+        )
+        .map_err(internal_err)?;
+    state
+        .cfg
+        .ensure_user_dirs(valid_user.as_str())
+        .map_err(internal_err)?;
+    let job_id = state
+        .db
+        .enqueue_mocambo_job(valid_user.as_str(), fname_clean, sha_clean)
+        .map_err(internal_err)?;
+    state.queue_notify.notify_one();
+
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(serde_json::json!({
+            "accepted": true,
+            "job_id": job_id,
+            "file_id": body.file_id,
+            "user_id": valid_user.as_str(),
+            "filename": fname_clean,
+            "sha256": sha_clean
+        })),
+    ))
+}
+
 async fn stream_audio(
     State(state): State<ApiState>,
     Path(filename): Path<String>,
@@ -460,6 +569,17 @@ async fn stream_audio(
     validate_safe_segment(&filename)?;
     let peer_ip = peer_ip_from_headers_or_ext(&req);
     let user = authenticate_request(&state, peer_ip, req.headers())?;
+
+    if let Some(lesson) = state
+        .db
+        .get_lesson_by_audio_filename(&user.username, &filename)
+        .map_err(internal_err)?
+    {
+        if let Some(sha) = lesson.mocambo_sha256 {
+            return proxy_mocambo_audio(&state, &user, &sha, req.headers()).await;
+        }
+    }
+
     let dirs = state
         .cfg
         .ensure_user_dirs(&user.username)
@@ -473,6 +593,72 @@ async fn stream_audio(
         .await
         .map_err(internal_err)?;
     Ok(resp.into_response())
+}
+
+async fn proxy_mocambo_audio(
+    state: &ApiState,
+    user: &AuthenticatedUser,
+    sha256: &str,
+    headers: &HeaderMap,
+) -> Result<Response, (StatusCode, String)> {
+    let base_url = state.cfg.mocambo_url.as_deref().ok_or((
+        StatusCode::BAD_GATEWAY,
+        "GRALHA_MOCAMBO_URL não configurado para streaming remoto".to_string(),
+    ))?;
+    let token = state.cfg.internal_api_token.as_deref().ok_or((
+        StatusCode::BAD_GATEWAY,
+        "GRALHA_INTERNAL_API_TOKEN não configurado para streaming remoto".to_string(),
+    ))?;
+
+    let url = format!("{base_url}/api/internal/files/by-hash/{sha256}");
+    let mut upstream = state
+        .http_client
+        .get(&url)
+        .bearer_auth(token)
+        .header("X-User", &user.username);
+    if !user.groups.is_empty() {
+        upstream = upstream.header("X-Groups", user.groups.join(","));
+    }
+    for h_name in [header::RANGE, header::IF_RANGE] {
+        if let Some(val) = headers.get(&h_name) {
+            upstream = upstream.header(&h_name, val);
+        }
+    }
+
+    let resp = upstream.send().await.map_err(|e| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("falha ao conectar ao Mocambo para streaming: {e}"),
+        )
+    })?;
+
+    if resp.status() == StatusCode::NOT_FOUND {
+        return Err((
+            StatusCode::NOT_FOUND,
+            "áudio original foi removido ou não está mais disponível no Mocambo".to_string(),
+        ));
+    }
+
+    let status = resp.status();
+    let mut out_headers = HeaderMap::new();
+    for name in [
+        header::CONTENT_TYPE,
+        header::CONTENT_LENGTH,
+        header::CONTENT_RANGE,
+        header::ACCEPT_RANGES,
+        header::ETAG,
+        header::LAST_MODIFIED,
+    ] {
+        if let Some(val) = resp.headers().get(&name) {
+            out_headers.insert(name, val.clone());
+        }
+    }
+
+    let body = Body::from_stream(resp.bytes_stream());
+    let mut out = Response::new(body);
+    *out.status_mut() = status;
+    *out.headers_mut() = out_headers;
+    Ok(out)
 }
 
 fn require_admin(user: &AuthenticatedUser) -> Result<(), (StatusCode, String)> {

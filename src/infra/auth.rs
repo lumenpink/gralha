@@ -33,6 +33,7 @@ pub struct AuthenticatedUser {
     pub username: String,
     pub display_name: Option<String>,
     pub email: Option<String>,
+    pub groups: Vec<String>,
     pub is_admin: bool,
 }
 
@@ -62,6 +63,7 @@ pub fn extract_web_user(
             username: valid.as_str().to_string(),
             display_name: header_str(headers, &cfg.proxy_name_header).map(str::to_string),
             email: header_str(headers, &cfg.proxy_email_header).map(str::to_string),
+            groups,
             is_admin,
         });
     }
@@ -72,6 +74,7 @@ pub fn extract_web_user(
             username: valid.as_str().to_string(),
             display_name: Some(valid.as_str().to_string()),
             email: None,
+            groups: Vec::new(),
             is_admin: true,
         });
     }

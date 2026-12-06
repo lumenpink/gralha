@@ -120,6 +120,8 @@ pub struct AppConfig {
     pub whisper_variant: WhisperVariant,
     pub whisper_beam_size: i32,
     pub default_speaker_label: String,
+    pub mocambo_url: Option<String>,
+    pub internal_api_token: Option<String>,
     pub auth: AuthConfig,
 }
 
@@ -134,6 +136,8 @@ impl Default for AppConfig {
             whisper_variant: WhisperVariant::Q8_0,
             whisper_beam_size: 3,
             default_speaker_label: "Professora".to_string(),
+            mocambo_url: None,
+            internal_api_token: None,
             auth: AuthConfig::default(),
         }
     }
@@ -190,6 +194,14 @@ impl AppConfig {
             if !v.trim().is_empty() {
                 self.default_speaker_label = v;
             }
+        }
+        if let Ok(v) = std::env::var("GRALHA_MOCAMBO_URL") {
+            let trimmed = v.trim().trim_end_matches('/').to_string();
+            self.mocambo_url = (!trimmed.is_empty()).then_some(trimmed);
+        }
+        if let Ok(v) = std::env::var("GRALHA_INTERNAL_API_TOKEN") {
+            let trimmed = v.trim().to_string();
+            self.internal_api_token = (!trimmed.is_empty()).then_some(trimmed);
         }
         if let Ok(v) = std::env::var("GRALHA_DEV_DEFAULT_USER") {
             self.auth.dev_default_user = (!v.trim().is_empty()).then_some(v);

@@ -43,6 +43,7 @@ pub struct JobRecord {
     pub last_error: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    pub mocambo_sha256: Option<String>,
 }
 
 /// Metadados de aula processada pertencente a uma usuária.
@@ -54,6 +55,7 @@ pub struct LessonRecord {
     pub duration_secs: Option<f64>,
     pub has_summary: bool,
     pub processed_at: String,
+    pub mocambo_sha256: Option<String>,
 }
 
 /// Resultado de busca semântica para um chunk específico.
@@ -117,6 +119,7 @@ impl Database {
                 last_error TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
+                mocambo_sha256 TEXT,
                 FOREIGN KEY(user_id) REFERENCES users(id)
             );
             CREATE INDEX IF NOT EXISTS idx_jobs_status_id ON jobs(status, id);
@@ -130,6 +133,7 @@ impl Database {
                 duration_secs REAL,
                 has_summary INTEGER NOT NULL DEFAULT 0,
                 processed_at TEXT NOT NULL,
+                mocambo_sha256 TEXT,
                 UNIQUE(user_id, stem),
                 FOREIGN KEY(user_id) REFERENCES users(id)
             );
@@ -148,6 +152,27 @@ impl Database {
             );
             CREATE INDEX IF NOT EXISTS idx_chunks_user ON chunks(user_id);",
         )?;
+        Self::ensure_column(&conn, "jobs", "mocambo_sha256", "TEXT")?;
+        Self::ensure_column(&conn, "lessons", "mocambo_sha256", "TEXT")?;
+        Ok(())
+    }
+
+    fn ensure_column(
+        conn: &Connection,
+        table: &str,
+        column: &str,
+        col_type: &str,
+    ) -> Result<(), DbError> {
+        let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+        let exists = stmt
+            .query_map([], |r| r.get::<_, String>(1))?
+            .any(|name| name.as_deref() == Ok(column));
+        if !exists {
+            conn.execute(
+                &format!("ALTER TABLE {table} ADD COLUMN {column} {col_type}"),
+                [],
+            )?;
+        }
         Ok(())
     }
 
@@ -211,6 +236,25 @@ impl Database {
 
     /// Enfileira um áudio para processamento (idempotente se já estiver pendente/processando).
     pub fn enqueue_job(&self, user_id: &str, filename: &str) -> Result<i64, DbError> {
+        self.enqueue_job_internal(user_id, filename, None)
+    }
+
+    /// Enfileira um áudio referenciado por SHA-256 no Mocambo.
+    pub fn enqueue_mocambo_job(
+        &self,
+        user_id: &str,
+        filename: &str,
+        mocambo_sha256: &str,
+    ) -> Result<i64, DbError> {
+        self.enqueue_job_internal(user_id, filename, Some(mocambo_sha256))
+    }
+
+    fn enqueue_job_internal(
+        &self,
+        user_id: &str,
+        filename: &str,
+        mocambo_sha256: Option<&str>,
+    ) -> Result<i64, DbError> {
         let conn = self.lock()?;
         if let Some(existing_id) = conn
             .query_row(
@@ -227,9 +271,9 @@ impl Database {
 
         let now = Utc::now().to_rfc3339();
         conn.execute(
-            "INSERT INTO jobs (user_id, filename, status, attempts, last_error, created_at, updated_at)
-             VALUES (?1, ?2, 'pending', 0, NULL, ?3, ?3)",
-            params![user_id, filename, now],
+            "INSERT INTO jobs (user_id, filename, status, attempts, last_error, created_at, updated_at, mocambo_sha256)
+             VALUES (?1, ?2, 'pending', 0, NULL, ?3, ?3, ?4)",
+            params![user_id, filename, now, mocambo_sha256],
         )?;
         Ok(conn.last_insert_rowid())
     }
@@ -250,7 +294,7 @@ impl Database {
         let conn = self.lock()?;
         let next = conn
             .query_row(
-                "SELECT id, user_id, filename, status, attempts, last_error, created_at, updated_at
+                "SELECT id, user_id, filename, status, attempts, last_error, created_at, updated_at, mocambo_sha256
                  FROM jobs WHERE status = 'pending' ORDER BY id ASC LIMIT 1",
                 [],
                 Self::map_job_row,
@@ -304,7 +348,7 @@ impl Database {
     pub fn list_jobs(&self) -> Result<Vec<JobRecord>, DbError> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
-            "SELECT id, user_id, filename, status, attempts, last_error, created_at, updated_at
+            "SELECT id, user_id, filename, status, attempts, last_error, created_at, updated_at, mocambo_sha256
              FROM jobs ORDER BY id DESC LIMIT 100",
         )?;
         let rows = stmt.query_map([], Self::map_job_row)?;
@@ -326,10 +370,11 @@ impl Database {
             last_error: r.get(5)?,
             created_at: r.get(6)?,
             updated_at: r.get(7)?,
+            mocambo_sha256: r.get(8)?,
         })
     }
 
-    /// Registra ou atualiza metadados de uma aula pertencente a `user_id`.
+    /// Registra ou atualiza metadados de uma aula pertencente a `user_id` (fluxo local).
     pub fn upsert_lesson(
         &self,
         user_id: &str,
@@ -338,46 +383,89 @@ impl Database {
         duration_secs: Option<f64>,
         has_summary: bool,
     ) -> Result<(), DbError> {
+        self.upsert_lesson_with_mocambo(
+            user_id,
+            stem,
+            audio_filename,
+            duration_secs,
+            has_summary,
+            None,
+        )
+    }
+
+    /// Registra ou atualiza metadados de uma aula pertencente a `user_id`, opcionalmente referenciando o hash no Mocambo.
+    pub fn upsert_lesson_with_mocambo(
+        &self,
+        user_id: &str,
+        stem: &str,
+        audio_filename: &str,
+        duration_secs: Option<f64>,
+        has_summary: bool,
+        mocambo_sha256: Option<&str>,
+    ) -> Result<(), DbError> {
         let now = Utc::now().to_rfc3339();
         let conn = self.lock()?;
         conn.execute(
-            "INSERT INTO lessons (user_id, stem, audio_filename, duration_secs, has_summary, processed_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "INSERT INTO lessons (user_id, stem, audio_filename, duration_secs, has_summary, processed_at, mocambo_sha256)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT(user_id, stem) DO UPDATE SET
                audio_filename = excluded.audio_filename,
                duration_secs = COALESCE(excluded.duration_secs, lessons.duration_secs),
                has_summary = excluded.has_summary,
-               processed_at = excluded.processed_at",
+               processed_at = excluded.processed_at,
+               mocambo_sha256 = COALESCE(excluded.mocambo_sha256, lessons.mocambo_sha256)",
             params![
                 user_id,
                 stem,
                 audio_filename,
                 duration_secs,
                 i32::from(has_summary),
-                now
+                now,
+                mocambo_sha256
             ],
         )?;
         Ok(())
+    }
+
+    /// Busca metadados de uma aula pelo nome do arquivo de áudio dentro do escopo de `user_id`.
+    pub fn get_lesson_by_audio_filename(
+        &self,
+        user_id: &str,
+        audio_filename: &str,
+    ) -> Result<Option<LessonRecord>, DbError> {
+        let conn = self.lock()?;
+        let row = conn
+            .query_row(
+                "SELECT user_id, stem, audio_filename, duration_secs, has_summary, processed_at, mocambo_sha256
+                 FROM lessons WHERE user_id = ?1 AND audio_filename = ?2 LIMIT 1",
+                params![user_id, audio_filename],
+                Self::map_lesson_row,
+            )
+            .optional()?;
+        Ok(row)
+    }
+
+    fn map_lesson_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<LessonRecord> {
+        let has_sum: i32 = r.get(4)?;
+        Ok(LessonRecord {
+            user_id: r.get(0)?,
+            stem: r.get(1)?,
+            audio_filename: r.get(2)?,
+            duration_secs: r.get(3)?,
+            has_summary: has_sum != 0,
+            processed_at: r.get(5)?,
+            mocambo_sha256: r.get(6)?,
+        })
     }
 
     /// Lista todas as aulas pertencentes exclusivamente a `user_id`.
     pub fn list_lessons_for_user(&self, user_id: &str) -> Result<Vec<LessonRecord>, DbError> {
         let conn = self.lock()?;
         let mut stmt = conn.prepare(
-            "SELECT user_id, stem, audio_filename, duration_secs, has_summary, processed_at
+            "SELECT user_id, stem, audio_filename, duration_secs, has_summary, processed_at, mocambo_sha256
              FROM lessons WHERE user_id = ?1 ORDER BY processed_at DESC, id DESC",
         )?;
-        let rows = stmt.query_map(params![user_id], |r| {
-            let has_sum: i32 = r.get(4)?;
-            Ok(LessonRecord {
-                user_id: r.get(0)?,
-                stem: r.get(1)?,
-                audio_filename: r.get(2)?,
-                duration_secs: r.get(3)?,
-                has_summary: has_sum != 0,
-                processed_at: r.get(5)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![user_id], Self::map_lesson_row)?;
         let mut out = Vec::new();
         for row in rows {
             out.push(row?);

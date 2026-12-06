@@ -51,10 +51,12 @@ fn build_wav_bytes(seconds: u32) -> Vec<u8> {
     buf
 }
 
+type MockFileMap = Arc<Mutex<HashMap<String, (String, Vec<u8>)>>>;
+
 #[derive(Clone)]
 struct MockMocamboState {
     expected_token: String,
-    files: Arc<Mutex<HashMap<String, (String, Vec<u8>)>>>,
+    files: MockFileMap,
     seen_groups: Arc<Mutex<Vec<Option<String>>>>,
 }
 
@@ -251,7 +253,11 @@ fn setup_gralha(
 #[tokio::test]
 async fn internal_ingest_validates_token_payload_and_enqueues_mocambo_job() {
     let tmp = TempDir::new().unwrap();
-    let (app, _, db, _) = setup_gralha(&tmp, Some("http://127.0.0.1:9".into()), Some("segredo-123".into()));
+    let (app, _, db, _) = setup_gralha(
+        &tmp,
+        Some("http://127.0.0.1:9".into()),
+        Some("segredo-123".into()),
+    );
 
     let valid_body = serde_json::json!({
         "user_id": "natasha",
@@ -416,7 +422,10 @@ async fn worker_processes_mocambo_reference_without_duplicating_acervo_and_clean
 async fn audio_endpoint_proxies_range_206_from_mocambo_handles_404_and_keeps_local_fallback() {
     let wav = build_wav_bytes(1);
     let mut files = HashMap::new();
-    files.insert("hash_stream".to_string(), ("natasha".to_string(), wav.clone()));
+    files.insert(
+        "hash_stream".to_string(),
+        ("natasha".to_string(), wav.clone()),
+    );
     let (mocambo_url, mock_state) = spawn_mock_mocambo("tok-stream", files).await;
 
     let tmp = TempDir::new().unwrap();
