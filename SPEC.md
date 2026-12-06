@@ -55,6 +55,13 @@ O `gralha` é um binário único em Rust (`gralha`) que unifica:
 * **Diarização ONNX direta em `ort =2.0.0-rc.15` + `ndarray 0.17`:** Roda `segmentation-3.0.onnx` + `wespeaker.onnx` (fbank 80 + clustering cosseno). *Alternativa descartada:* crate `pyannote-rs` (fixa `ort 2.0.0-rc.10` e conflita com `fastembed 7.8`, que exige `ort =2.0.0-rc.15`).
 * **Ollama `qwen2.5:3b` (`keep_alive: 0`):** Mantido como padrão por produzir resumos em português superior ao `llama3.2:3b`.
 
+### 2.7. Contrato de Versão da Biblioteca e CLI (Lilya 2.3.0 §6.2)
+* **`src/lib.rs`:** Exporta `pub const VERSION: &str = env!("CARGO_PKG_VERSION");` na raiz pública da crate.
+* **Flags de CLI em `src/main.rs`:**
+  * `gralha --version` (`-V`): Imprime `gralha <VERSION>` (string integral de `VERSION`, garantindo paridade com `LILYA-009`).
+  * `gralha --version --all`: Lista a versão principal do binário, features habilitadas (`whisper-cpu`, `whisper-cuda`, `onnx`) e versões dos componentes principais embutidos.
+  * `gralha --version --json`: Emite JSON estruturado legível pelo Kombinat contendo `name`, `version` (`VERSION`), `pkg_version` (`gralha::VERSION`), `features` e `components`.
+
 ---
 
 ## 3. Estrutura de Diretórios em Runtime
