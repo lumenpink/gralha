@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0.0",
+  "slug": "gralha",
+  "title": "Gralha",
+  "site_type": "app",
+  "tagline": "Estação multiusuária de transcrição, diarização e busca semântica de aulas",
+  "summary": "Aplicação local em Rust para ingestão via WebDAV, transcrição em GPU (whisper.cpp), diarização ONNX, busca semântica em SQLite e resumo pedagógico via Ollama.",
+  "abstract": "O Gralha evolui a Estação de Aulas Local para um binário único em Rust com isolamento multiusuário, autenticação integrada ao Authelia/LDAP e montagem da pasta de ingestão via WebDAV.",
+  "tags": [
+    "gralha",
+    "rust",
+    "whisper",
+    "diarization",
+    "webdav",
+    "sqlite",
+    "axum",
+    "transfeminist"
+  ],
+  "icon": "🐦",
+  "theme": {
+    "bg_color": "#1e1e2e",
+    "accent_color": "#cba6f7"
+  }
+}

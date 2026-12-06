@@ -1,0 +1,13 @@
+/target
+Cargo.lock
+**/*.rs.bk
+.local
+.env
+config.toml
+config_hf.txt
+data/
+models/
+logs/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
