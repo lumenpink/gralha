@@ -49,7 +49,7 @@ fn cli_version_json_emits_structured_manifest() {
     assert!(!comps.is_empty());
     assert!(comps.iter().any(|c| c["name"] == "axum"));
     assert!(comps.iter().any(|c| c["name"] == "rusqlite"));
-    assert!(comps.iter().any(|c| c["name"] == "dav-server"));
+    assert!(!comps.iter().any(|c| c["name"] == "dav-server"));
 }
 
 #[test]
@@ -67,5 +67,5 @@ fn cli_version_all_lists_components() {
     assert!(stdout.contains("gralha"));
     assert!(stdout.contains("axum"));
     assert!(stdout.contains("rusqlite"));
-    assert!(stdout.contains("dav-server"));
+    assert!(!stdout.contains("dav-server"));
 }

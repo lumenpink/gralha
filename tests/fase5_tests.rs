@@ -83,6 +83,7 @@ async fn web_healthz_spa_persistent_player_and_lilya_footer() {
     assert_eq!(health.status(), StatusCode::OK);
 
     let index = app
+        .clone()
         .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
         .await
         .unwrap();
@@ -92,6 +93,29 @@ async fn web_healthz_spa_persistent_player_and_lilya_footer() {
     assert!(html.contains("id=\"global-audio\""));
     assert!(html.contains("travesti latina"));
     assert!(html.contains("Lumen Pink"));
+    assert!(html.contains("Mocambo"));
+
+    let dav_gone = app
+        .clone()
+        .oneshot(Request::builder().uri("/dav/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(dav_gone.status(), StatusCode::NOT_FOUND);
+
+    let me = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/me")
+                .header("Remote-User", "alice")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(me.status(), StatusCode::OK);
+    let me_bytes = me.into_body().collect().await.unwrap().to_bytes();
+    let me_json: Value = serde_json::from_slice(&me_bytes).unwrap();
+    assert!(me_json.get("webdav_path").is_none());
 }
 
 #[tokio::test]
