@@ -1,12 +1,27 @@
+use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
 use clap::{Parser, Subcommand};
+use gralha::domain::ports::{BoxFuture, LdapAuthenticator};
+use gralha::infra::auth::{CachedLdapAuth, LdapReadOnlyAuthenticator};
 use gralha::infra::config::AppConfig;
 use gralha::infra::db::Database;
 use gralha::infra::downloader::{default_model_specs, download_resilient, DownloadOptions};
+use gralha::infra::log_buffer::{LogBuffer, LogBufferLayer};
 use gralha::infra::telemetry::TelemetryHub;
+use gralha::pipeline::diarize::default_diarizer;
 use gralha::pipeline::index::{default_embedder, import_v1_archive, reindex_user_lessons};
 use gralha::pipeline::summarize::{summarize_lesson_on_disk, OllamaSummarizer};
+use gralha::pipeline::transcribe::default_transcriber;
+use gralha::pipeline::watcher::spawn_entrada_watcher;
+use gralha::pipeline::{PipelineEngines, PipelineWorker};
+use gralha::web::api::ApiState;
+use gralha::web::build_app_router;
+use tokio::sync::Notify;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::EnvFilter;
 
 const VERSION_STR: &str = include_str!("../VERSION");
@@ -57,14 +72,28 @@ enum Commands {
     },
 }
 
+struct UnconfiguredLdap;
+impl LdapAuthenticator for UnconfiguredLdap {
+    fn authenticate<'a>(
+        &'a self,
+        _login: &'a str,
+        _password: &'a str,
+    ) -> BoxFuture<'a, Result<Option<String>, String>> {
+        Box::pin(async { Err("LDAP não configurado em [auth]".to_string()) })
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env().add_directive("gralha=info".parse()?))
+    let log_buffer = LogBuffer::new(500);
+    tracing_subscriber::registry()
+        .with(EnvFilter::from_default_env().add_directive("gralha=info".parse()?))
+        .with(tracing_subscriber::fmt::layer())
+        .with(LogBufferLayer::new(log_buffer.clone()))
         .init();
 
     let cli = Cli::parse();
-    let cfg = AppConfig::load(&cli.base_dir)?;
+    let cfg = Arc::new(AppConfig::load(&cli.base_dir)?);
     cfg.ensure_base_dirs()?;
 
     match cli.command {
@@ -82,7 +111,74 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
         Commands::Serve => {
-            tracing::info!(bind = %cfg.bind_addr, "gralha pronto (servidor Web/WebDAV será conectado na Fase 5)");
+            let db = Arc::new(Database::open(cfg.database_path())?);
+            let recovered = db.recover_interrupted_jobs()?;
+            if recovered > 0 {
+                tracing::info!(recovered, "jobs interrompidos devolvidos para a fila");
+            }
+
+            let telemetry = TelemetryHub::new(128);
+            let queue_notify = Arc::new(Notify::new());
+            let whisper_model = cfg
+                .models_dir()
+                .join("whisper")
+                .join(cfg.whisper_variant.filename());
+            let embedder = default_embedder(&cfg.models_dir().join("embeddings"));
+            let summarizer = Arc::new(OllamaSummarizer::new(
+                cfg.ollama_url.clone(),
+                cfg.ollama_model.clone(),
+                cfg.ollama_num_ctx,
+            ));
+
+            let engines = PipelineEngines {
+                transcriber: default_transcriber(whisper_model),
+                diarizer: default_diarizer(&cfg.models_dir().join("diarization")),
+                embedder: Arc::clone(&embedder),
+                summarizer: Arc::clone(&summarizer) as Arc<dyn gralha::domain::ports::Summarizer>,
+            };
+
+            let worker = PipelineWorker::new(
+                Arc::clone(&cfg),
+                Arc::clone(&db),
+                telemetry.clone(),
+                Arc::clone(&queue_notify),
+                engines,
+                Duration::from_secs(2),
+            );
+            let _worker_handle = worker.spawn_worker_loop();
+            let _watcher_handle =
+                spawn_entrada_watcher(Arc::clone(&cfg), Arc::clone(&db), Arc::clone(&queue_notify));
+
+            let ldap_backend: Arc<dyn LdapAuthenticator> =
+                match LdapReadOnlyAuthenticator::from_config(&cfg.auth) {
+                    Some(ldap) => Arc::new(ldap),
+                    None => {
+                        tracing::warn!("LDAP não configurado; autenticação WebDAV /dav retornará 502 até configurar [auth]");
+                        Arc::new(UnconfiguredLdap)
+                    }
+                };
+            let ldap_cache = Arc::new(CachedLdapAuth::new(
+                ldap_backend,
+                Duration::from_secs(cfg.auth.ldap_cache_ttl_secs),
+            ));
+
+            let api_state = ApiState {
+                cfg: Arc::clone(&cfg),
+                db,
+                telemetry,
+                embedder,
+                summarizer,
+                log_buffer,
+            };
+            let app = build_app_router(api_state, ldap_cache, queue_notify);
+
+            let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;
+            tracing::info!(bind = %cfg.bind_addr, "gralha em execução (Web UI + WebDAV /dav + Worker GPU)");
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .await?;
         }
         Commands::Summarize { user, stem } => {
             let db = Database::open(cfg.database_path())?;

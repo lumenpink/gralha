@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>gralha {{VERSION_SHORT}}</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-title">gralha</span>
+      <span class="badge">{{VERSION_SHORT}}</span>
+    </div>
+    <div id="user-pill" class="user-pill">Carregando...</div>
+  </header>
+
+  <section id="status-banner" class="status-banner idle">
+    <strong>Fila de ingestão:</strong> Ociosa (aguardando áudios na pasta <code>entrada/</code> ou WebDAV)
+  </section>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="busca">Busca Semântica</button>
+    <button class="tab" data-tab="leitor">Leitor Sincronizado</button>
+    <button class="tab" data-tab="resumos">Resumos</button>
+    <button class="tab" data-tab="txt">Transcrições (.txt)</button>
+    <button class="tab" data-tab="config">Configurações &amp; WebDAV</button>
+    <button class="tab hidden" id="tab-btn-sistema" data-tab="sistema">Sistema</button>
+  </nav>
+
+  <main class="container">
+    <section id="panel-busca" class="panel active">
+      <form id="search-form" class="row">
+        <input id="search-input" type="text" placeholder="Ex: Onde expliquei sobre República Romana ou iluminismo?" required>
+        <button type="submit" class="btn-primary">Pesquisar</button>
+      </form>
+      <div id="search-results" class="results-list">
+        <p class="muted">Os trechos mais relevantes aparecerão aqui com clique direto para ouvir.</p>
+      </div>
+    </section>
+
+    <section id="panel-leitor" class="panel">
+      <div class="row">
+        <select id="sync-lesson-select"></select>
+        <input id="sync-filter-input" type="search" placeholder="Filtrar palavras dentro da transcrição...">
+      </div>
+      <div id="sync-container" class="sync-container">
+        <p class="muted">Selecione uma aula para abrir o leitor sincronizado.</p>
+      </div>
+    </section>
+
+    <section id="panel-resumos" class="panel">
+      <div class="row">
+        <select id="summary-lesson-select"></select>
+        <button id="btn-regenerate-summary" type="button" class="btn-secondary">Gerar / Atualizar Resumo</button>
+      </div>
+      <article id="summary-content" class="card markdown-body">
+        <p class="muted">Selecione uma aula para visualizar o resumo pedagógico.</p>
+      </article>
+    </section>
+
+    <section id="panel-txt" class="panel">
+      <div class="row">
+        <select id="txt-lesson-select"></select>
+        <select id="txt-mode-select">
+          <option value="formatted">Formatada (com tempo e falante)</option>
+          <option value="raw">Texto puro (sem marcações)</option>
+        </select>
+        <button id="btn-copy-txt" type="button" class="btn-secondary">Copiar</button>
+        <a id="btn-download-txt" class="btn-primary" href="#" download>Baixar .txt</a>
+      </div>
+      <textarea id="txt-content" class="txt-viewer" readonly rows="18"></textarea>
+    </section>
+
+    <section id="panel-config" class="panel">
+      <div class="card">
+        <h2>Preferências de Transcrição</h2>
+        <form id="prefs-form" class="row">
+          <label for="speaker-label-input">Rótulo do falante dominante:</label>
+          <input id="speaker-label-input" type="text" maxlength="64" required>
+          <button type="submit" class="btn-primary">Salvar</button>
+        </form>
+        <p id="prefs-feedback" class="muted"></p>
+      </div>
+      <div class="card">
+        <h2>Montagem da Pasta de Ingestão via WebDAV</h2>
+        <p>Jogue os áudios diretamente na sua pasta de entrada montada como drive (autenticação via usuário e senha LLDAP):</p>
+        <p><strong>Endereço WebDAV:</strong> <code id="webdav-url">/dav/</code></p>
+        <ul>
+          <li><strong>Windows:</strong> Explorador de Arquivos → Mapear unidade de rede → cole a URL <code>https://&lt;seu-dominio&gt;/dav/</code>.</li>
+          <li><strong>Linux (Nautilus/Dolphin):</strong> conecte em <code>davs://&lt;seu-dominio&gt;/dav/</code>.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="panel-sistema" class="panel">
+      <div class="card">
+        <h2>Saúde dos Subsistemas (Somente Leitura)</h2>
+        <pre id="admin-health" class="code-box">Carregando...</pre>
+      </div>
+      <div class="card">
+        <h2>Fila Global de GPU</h2>
+        <pre id="admin-queue" class="code-box">Carregando...</pre>
+      </div>
+      <div class="card">
+        <h2>Logs Recentes</h2>
+        <button id="btn-refresh-logs" type="button" class="btn-secondary">Atualizar Logs</button>
+        <pre id="admin-logs" class="code-box">Carregando...</pre>
+      </div>
+    </section>
+  </main>
+
+  <footer class="lilya-footer">
+    <p>Orgulhosamente produzido por uma <a href="https://travesti.2lp.in/pt/" target="_blank" rel="noopener">travesti latina</a> 🏳️‍⚧️ :)</p>
+    <p>gralha v{{VERSION_FULL}} • por <a href="https://lumen.pink" target="_blank" rel="noopener">Lumen Pink</a> • Brasil 🇧🇷 • <a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GPL-3.0</a></p>
+  </footer>
+
+  <aside class="player-dock" aria-label="Player global de áudio">
+    <div class="player-meta">
+      <strong id="player-title">Nenhum áudio carregado</strong>
+      <button id="btn-open-in-sync" type="button" class="btn-secondary hidden">Abrir no Leitor</button>
+    </div>
+    <audio id="global-audio" controls preload="metadata"></audio>
+  </aside>
+
+  <script src="/assets/app.js"></script>
+</body>
+</html>
