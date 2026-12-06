@@ -252,6 +252,7 @@ async fn webdav_isolates_entrada_per_user_and_enqueues_valid_audio_on_put() {
 
     // 4. Bob cannot see Alice's file in /dav/
     let bob_get = app
+        .clone()
         .oneshot(
             Request::builder()
                 .method(Method::GET)
@@ -264,6 +265,24 @@ async fn webdav_isolates_entrada_per_user_and_enqueues_valid_audio_on_put() {
         .unwrap();
     assert_eq!(bob_get.status(), StatusCode::NOT_FOUND);
     let _ = bob_get.into_body().collect().await;
+
+    // 5. Trusted proxy Remote-User works directly on WebDAV (Authelia forward_auth)
+    let proxy_put = app
+        .oneshot(
+            Request::builder()
+                .method(Method::PUT)
+                .uri("/dav/via_proxy.m4a")
+                .header("Remote-User", "alice")
+                .body(Body::from(vec![9u8, 8, 7, 6]))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(proxy_put.status().is_success());
+    let jobs = db.list_jobs().expect("jobs");
+    assert!(jobs
+        .iter()
+        .any(|j| j.user_id == "alice" && j.filename == "via_proxy.m4a"));
 }
 
 #[test]

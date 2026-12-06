@@ -18,7 +18,9 @@ COPY site ./site
 
 ARG GRALHA_FEATURES="whisper-cuda,onnx"
 ENV CMAKE_CUDA_ARCHITECTURES="61;75;86"
-RUN cargo build --release --features "${GRALHA_FEATURES}"
+RUN cargo build --release --features "${GRALHA_FEATURES}" && \
+    mkdir -p /tmp/ort-libs && \
+    find /app/target/release -maxdepth 2 -name 'libonnxruntime*.so*' -exec cp -a {} /tmp/ort-libs/ \; || true
 
 FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
 
@@ -32,6 +34,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY --from=builder /app/target/release/gralha /usr/local/bin/gralha
+COPY --from=builder /tmp/ort-libs/ /usr/local/lib/
+RUN ldconfig
 
 USER 1000:1000
 EXPOSE 7860

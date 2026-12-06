@@ -1,66 +1,49 @@
 # Deploy no `obizero` (Docker + GPU + Caddy + Authelia + LLDAP)
 
-Guia operacional para publicar o `gralha` no servidor `obizero` (`GTX 1050 4 GB VRAM`) atrás do Caddy com SSO via Authelia e montagem WebDAV autenticada via LLDAP.
+Guia operacional para publicar o `gralha` no servidor `obizero` (`GTX 1050 4 GB VRAM`) atrás do Caddy com SSO via Authelia e montagem WebDAV autenticada via `Remote-User` (Authelia forward-auth sobre LLDAP) ou fallback LLDAP direto.
 
 ## 1. Snippet do Caddyfile (`gralha.<dominio>`)
 
-O endpoint WebDAV (`/dav*`) faz *bypass* no Authelia porque clientes nativos de unidade de rede (Windows Explorer, `davfs2`, macOS Finder) utilizam HTTP Basic Auth validado diretamente pelo `gralha` contra o LLDAP.
+Segue o padrão de `mocambo.{$DOMAIN:lohn.in}`: clientes WebDAV nativos recebem `401 Basic` quando sem `Authorization` e, ao enviarem Basic Auth, o Authelia (`aaa:9091`) valida no LLDAP e injeta `Remote-User` para o `gralha`.
 
 ```caddy
 gralha.{$DOMAIN:lohn.in} {
 	import vpn_only
 
-	@webdav path /dav /dav/*
-	handle @webdav {
+	handle /healthz {
 		reverse_proxy gralha:7860
 	}
 
+	@dav_unauth {
+		path /dav*
+		not header Authorization *
+		not header Cookie *authelia_session*
+	}
+	handle @dav_unauth {
+		header WWW-Authenticate `Basic realm="Gralha WebDAV"`
+		respond "Unauthorized" 401
+	}
+
 	handle {
-		import authelia_auth
+		forward_auth aaa:9091 {
+			uri /api/authz/forward-auth
+			copy_headers Remote-User Remote-Groups Remote-Name Remote-Email
+		}
 		reverse_proxy gralha:7860
+	}
+
+	handle_errors {
+		@browser {
+			expression `{err.status_code} == 401`
+			not path /dav*
+			not header Authorization *
+		}
+		redir @browser https://auth.{labels.1}.{labels.0}/?rd={scheme}://{host}{uri}
 	}
 }
 ```
 
-## 2. Regra no Authelia (`configuration.yml`)
+## 2. Montagem da Pasta de Ingestão como Drive (WebDAV)
 
-```yaml
-access_control:
-  rules:
-    - domain:
-        - 'gralha.lohn.in'
-      resources:
-        - '^/dav(/.*)?$'
-      policy: bypass
-    - domain:
-        - 'gralha.lohn.in'
-      policy: two_factor
-```
-
-## 3. Configuração `config.toml` recomendada (LLDAP read-only + Ollama)
-
-```toml
-bind_addr = "0.0.0.0:7860"
-ollama_url = "http://host.docker.internal:11434"
-ollama_model = "qwen2.5:3b"
-ollama_num_ctx = 8192
-whisper_variant = "q5_0"
-default_speaker_label = "Professora"
-
-[auth]
-trusted_proxy_cidrs = ["127.0.0.1/32", "172.16.0.0/12", "10.0.0.0/8", "100.64.0.0/10"]
-proxy_user_header = "Remote-User"
-proxy_groups_header = "Remote-Groups"
-admin_groups = ["admins", "lldap_admin"]
-ldap_url = "ldap://ldap:3890"
-ldap_base_dn = "dc=lohn,dc=in"
-ldap_users_dn = "ou=people"
-ldap_bind_dn = "uid=readonly,ou=people,dc=lohn,dc=in"
-ldap_bind_password = "TROCAR_SENHA_READONLY"
-ldap_cache_ttl_secs = 120
-```
-
-## 4. Montagem da Pasta de Ingestão como Drive (WebDAV)
-
-- **Windows:** Mapear unidade de rede para `https://gralha.<dominio>/dav/` usando usuário e senha do LLDAP.
-- **Linux (`gio` / Nautilus / KDE):** `davs://gralha.<dominio>/dav/` ou `mount -t davfs`.
+- **Windows:** Explorador de Arquivos → Mapear unidade de rede → `https://gralha.<dominio>/dav/` usando usuário e senha do LLDAP.
+- **Linux (`gio` / Nautilus / Dolphin):** `davs://gralha.<dominio>/dav/` ou `mount -t davfs`.

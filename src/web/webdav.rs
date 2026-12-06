@@ -1,8 +1,9 @@
 use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
-use axum::extract::State;
+use axum::extract::{ConnectInfo, State};
 use axum::http::{header, HeaderValue, Method, Request, Response, StatusCode};
 use axum::routing::any;
 use axum::Router;
@@ -12,7 +13,7 @@ use dav_server::DavHandler;
 use tokio::sync::Notify;
 
 use crate::domain::job::is_supported_audio_filename;
-use crate::infra::auth::{parse_basic_auth, CachedLdapAuth};
+use crate::infra::auth::{extract_web_user, parse_basic_auth, AuthError, CachedLdapAuth};
 use crate::infra::config::AppConfig;
 use crate::infra::db::Database;
 
@@ -67,7 +68,7 @@ impl WebDavState {
     }
 }
 
-/// Constrói o sub-router Axum para `/dav` e `/dav/{*path}`.
+/// Constrói o sub-router Axum para `/dav`, `/dav/` e `/dav/{*path}`.
 pub fn webdav_router(
     cfg: Arc<AppConfig>,
     db: Arc<Database>,
@@ -83,23 +84,39 @@ pub fn webdav_router(
 }
 
 async fn handle_webdav(State(state): State<WebDavState>, req: Request<Body>) -> Response<Body> {
-    let auth_header = req
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok());
-    let Some((login, pass)) = auth_header.and_then(parse_basic_auth) else {
-        return unauthorized_response();
-    };
+    let peer_ip = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip())
+        .unwrap_or_else(|| IpAddr::from([127, 0, 0, 1]));
 
-    let username = match state.ldap.authenticate(&login, &pass).await {
-        Ok(Some(uid)) => uid,
-        Ok(None) => return unauthorized_response(),
-        Err(err) => {
-            tracing::error!(error = %err, "erro ao autenticar usuária WebDAV no LLDAP");
-            return Response::builder()
-                .status(StatusCode::BAD_GATEWAY)
-                .body(Body::from("Erro de comunicação com diretório LDAP"))
-                .unwrap_or_else(|_| Response::new(Body::empty()));
+    let username = if req
+        .headers()
+        .contains_key(&state.cfg.auth.proxy_user_header)
+    {
+        match extract_web_user(&state.cfg.auth, peer_ip, req.headers()) {
+            Ok(user) => user.username,
+            Err(AuthError::UntrustedProxy) => return status_response(StatusCode::FORBIDDEN),
+            Err(_) => return unauthorized_response(),
+        }
+    } else {
+        let auth_header = req
+            .headers()
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok());
+        let Some((login, pass)) = auth_header.and_then(parse_basic_auth) else {
+            return unauthorized_response();
+        };
+        match state.ldap.authenticate(&login, &pass).await {
+            Ok(Some(uid)) => uid,
+            Ok(None) => return unauthorized_response(),
+            Err(err) => {
+                tracing::error!(error = %err, "erro ao autenticar usuária WebDAV no LLDAP");
+                return Response::builder()
+                    .status(StatusCode::BAD_GATEWAY)
+                    .body(Body::from("Erro de comunicação com diretório LDAP"))
+                    .unwrap_or_else(|_| Response::new(Body::empty()));
+            }
         }
     };
 
