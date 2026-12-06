@@ -4,8 +4,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::{CommandFactory, Parser, Subcommand};
-use gralha::domain::ports::{BoxFuture, LdapAuthenticator};
-use gralha::infra::auth::{CachedLdapAuth, LdapReadOnlyAuthenticator};
 use gralha::infra::config::AppConfig;
 use gralha::infra::db::Database;
 use gralha::infra::downloader::{default_model_specs, download_resilient, DownloadOptions};
@@ -30,7 +28,7 @@ const VERSION_STR: &str = include_str!("../VERSION");
 #[command(
     name = "gralha",
     disable_version_flag = true,
-    about = "Estação multiusuária de transcrição, diarização, busca semântica e resumo de aulas com ingestão WebDAV"
+    about = "Estação multiusuária de transcrição, diarização, busca semântica e resumo de aulas integrada ao Mocambo"
 )]
 struct Cli {
     /// Diretório raiz de dados e modelos (padrão: diretório atual)
@@ -68,12 +66,7 @@ fn enabled_features() -> Vec<&'static str> {
 }
 
 fn version_components() -> Vec<(&'static str, &'static str)> {
-    let mut comps = vec![
-        ("axum", "0.8"),
-        ("tokio", "1"),
-        ("rusqlite", "0.35"),
-        ("dav-server", "0.12"),
-    ];
+    let mut comps = vec![("axum", "0.8"), ("tokio", "1"), ("rusqlite", "0.35")];
     if cfg!(feature = "whisper-cpu") {
         comps.push(("whisper-rs", "0.16"));
     }
@@ -124,7 +117,7 @@ fn print_version_output(json: bool, all: bool) -> Result<(), Box<dyn std::error:
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Inicia o servidor web, endpoint WebDAV e worker de ingestão
+    /// Inicia o servidor web, API interna e worker de ingestão
     Serve,
     /// Baixa e verifica os modelos locais (Whisper GGUF, diarização e embeddings ONNX)
     DownloadModels,
@@ -151,17 +144,6 @@ enum Commands {
         #[arg(long)]
         from: PathBuf,
     },
-}
-
-struct UnconfiguredLdap;
-impl LdapAuthenticator for UnconfiguredLdap {
-    fn authenticate<'a>(
-        &'a self,
-        _login: &'a str,
-        _password: &'a str,
-    ) -> BoxFuture<'a, Result<Option<String>, String>> {
-        Box::pin(async { Err("LDAP não configurado em [auth]".to_string()) })
-    }
 }
 
 #[tokio::main]
@@ -243,19 +225,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let _watcher_handle =
                 spawn_entrada_watcher(Arc::clone(&cfg), Arc::clone(&db), Arc::clone(&queue_notify));
 
-            let ldap_backend: Arc<dyn LdapAuthenticator> =
-                match LdapReadOnlyAuthenticator::from_config(&cfg.auth) {
-                    Some(ldap) => Arc::new(ldap),
-                    None => {
-                        tracing::warn!("LDAP não configurado; autenticação WebDAV /dav retornará 502 até configurar [auth]");
-                        Arc::new(UnconfiguredLdap)
-                    }
-                };
-            let ldap_cache = Arc::new(CachedLdapAuth::new(
-                ldap_backend,
-                Duration::from_secs(cfg.auth.ldap_cache_ttl_secs),
-            ));
-
             let http_client = reqwest::Client::builder()
                 .no_proxy()
                 .build()
@@ -270,10 +239,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 queue_notify: Arc::clone(&queue_notify),
                 http_client,
             };
-            let app = build_app_router(api_state, ldap_cache, queue_notify);
+            let app = build_app_router(api_state);
 
             let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;
-            tracing::info!(bind = %cfg.bind_addr, "gralha em execução (Web UI + WebDAV /dav + Worker GPU)");
+            tracing::info!(bind = %cfg.bind_addr, "gralha em execução (Web UI + API + Worker GPU)");
             axum::serve(
                 listener,
                 app.into_make_service_with_connect_info::<SocketAddr>(),

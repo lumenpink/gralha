@@ -1,11 +1,9 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
-use gralha::domain::ports::{BoxFuture, LdapAuthenticator, Summarizer};
+use gralha::domain::ports::{BoxFuture, Summarizer};
 use gralha::domain::transcript::{TranscriptDocument, TranscriptSegment};
-use gralha::infra::auth::CachedLdapAuth;
 use gralha::infra::config::AppConfig;
 use gralha::infra::db::Database;
 use gralha::infra::log_buffer::LogBuffer;
@@ -18,17 +16,6 @@ use serde_json::Value;
 use tempfile::TempDir;
 use tokio::sync::Notify;
 use tower::ServiceExt;
-
-struct DummyLdap;
-impl LdapAuthenticator for DummyLdap {
-    fn authenticate<'a>(
-        &'a self,
-        _login: &'a str,
-        _password: &'a str,
-    ) -> BoxFuture<'a, Result<Option<String>, String>> {
-        Box::pin(async { Ok(None) })
-    }
-}
 
 struct DummySummarizer;
 impl Summarizer for DummySummarizer {
@@ -57,11 +44,7 @@ fn setup_app(tmp: &TempDir) -> (axum::Router, Arc<AppConfig>, Arc<Database>) {
         queue_notify: queue_notify.clone(),
         http_client: reqwest::Client::new(),
     };
-    let ldap = Arc::new(CachedLdapAuth::new(
-        Arc::new(DummyLdap),
-        Duration::from_secs(60),
-    ));
-    let app = build_app_router(state, ldap, queue_notify);
+    let app = build_app_router(state);
     (app, cfg, db)
 }
 

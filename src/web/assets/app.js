@@ -72,7 +72,6 @@
     state.me = await resp.json();
     document.getElementById('user-pill').textContent = state.me.display_name || state.me.username;
     document.getElementById('speaker-label-input').value = state.me.dominant_speaker_label || 'Professora';
-    document.getElementById('webdav-url').textContent = `${window.location.origin}${state.me.webdav_path}`;
     if (state.me.is_admin) {
       document.getElementById('tab-btn-sistema').classList.remove('hidden');
     }
@@ -208,7 +207,7 @@
         const data = JSON.parse(ev.data);
         if (data.type === 'idle') {
           banner.className = 'status-banner idle';
-          banner.innerHTML = '<strong>Fila de ingestão:</strong> Ociosa (aguardando áudios na pasta <code>entrada/</code> ou WebDAV)';
+          banner.innerHTML = '<strong>Fila de ingestão:</strong> Ociosa (aguardando áudios via Mocambo ou pasta <code>entrada/</code>)';
         } else if (data.type === 'processing') {
           banner.className = 'status-banner active-job';
           banner.innerHTML = `<div><strong>Processando:</strong> ${escapeHtml(data.filename)} &mdash; <em>${escapeHtml(data.stage)}</em> (${data.pct}%)</div>

@@ -1,6 +1,6 @@
 [package]
 name = "gralha"
-version = "0.1.0-dev.34+20261206.6a64c71"
+version = "0.1.0-dev.35+20261206.751ef69"
 edition = "2021"
 license = "GPL-3.0"
 description = "Estação multiusuária de transcrição, diarização, busca semântica e resumo de aulas com ingestão WebDAV"
@@ -13,15 +13,12 @@ onnx = ["dep:fastembed", "dep:ort", "dep:ndarray"]
 
 [dependencies]
 axum = "0.8"
-base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive"] }
-dav-server = "0.12"
 fastembed = { version = "7.8", optional = true }
 futures-util = "0.3"
 hex = "0.4"
 ipnet = "2"
-ldap3 = { version = "0.12", default-features = false, features = ["tls-rustls-ring"] }
 ndarray = { version = "0.17", optional = true }
 notify = "8"
 ort = { version = "=2.0.0-rc.15", optional = true }

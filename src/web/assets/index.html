@@ -16,7 +16,7 @@
   </header>
 
   <section id="status-banner" class="status-banner idle">
-    <strong>Fila de ingestão:</strong> Ociosa (aguardando áudios na pasta <code>entrada/</code> ou WebDAV)
+    <strong>Fila de ingestão:</strong> Ociosa (aguardando áudios via Mocambo ou pasta <code>entrada/</code>)
   </section>
 
   <nav class="tabs" role="tablist">
@@ -24,7 +24,7 @@
     <button class="tab" data-tab="leitor">Leitor Sincronizado</button>
     <button class="tab" data-tab="resumos">Resumos</button>
     <button class="tab" data-tab="txt">Transcrições (.txt)</button>
-    <button class="tab" data-tab="config">Configurações &amp; WebDAV</button>
+    <button class="tab" data-tab="config">Preferências</button>
     <button class="tab hidden" id="tab-btn-sistema" data-tab="sistema">Sistema</button>
   </nav>
 
@@ -83,13 +83,9 @@
         <p id="prefs-feedback" class="muted"></p>
       </div>
       <div class="card">
-        <h2>Montagem da Pasta de Ingestão via WebDAV</h2>
-        <p>Jogue os áudios diretamente na sua pasta de entrada montada como drive (autenticação via usuário e senha LLDAP):</p>
-        <p><strong>Endereço WebDAV:</strong> <code id="webdav-url">/dav/</code></p>
-        <ul>
-          <li><strong>Windows:</strong> Explorador de Arquivos → Mapear unidade de rede → cole a URL <code>https://&lt;seu-dominio&gt;/dav/</code>.</li>
-          <li><strong>Linux (Nautilus/Dolphin):</strong> conecte em <code>davs://&lt;seu-dominio&gt;/dav/</code>.</li>
-        </ul>
+        <h2>Envio de Aulas via Mocambo</h2>
+        <p>Envie novos áudios diretamente para a pasta <code>Gralha/</code> no seu drive do <strong>Mocambo</strong> (ou na interface web do Mocambo).</p>
+        <p class="muted">Os arquivos ficam arquivados apenas no Mocambo e são processados automaticamente pelo Gralha sem duplicação em disco.</p>
       </div>
     </section>
 

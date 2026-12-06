@@ -38,12 +38,3 @@ pub trait Summarizer: Send + Sync {
         full_text: &'a str,
     ) -> BoxFuture<'a, Result<Option<String>, String>>;
 }
-
-/// Autenticador externo (ex.: LLDAP read-only para HTTP Basic Auth do WebDAV).
-pub trait LdapAuthenticator: Send + Sync {
-    fn authenticate<'a>(
-        &'a self,
-        login: &'a str,
-        password: &'a str,
-    ) -> BoxFuture<'a, Result<Option<String>, String>>;
-}

@@ -54,7 +54,6 @@ struct MeResponse {
     email: Option<String>,
     is_admin: bool,
     dominant_speaker_label: String,
-    webdav_path: &'static str,
 }
 
 #[derive(Deserialize)]
@@ -229,7 +228,6 @@ async fn get_me(
         email: rec.email,
         is_admin: user.is_admin,
         dominant_speaker_label: rec.dominant_speaker_label,
-        webdav_path: "/dav/",
     }))
 }
 
@@ -713,7 +711,8 @@ async fn admin_health(
         "version": VERSION_FULL.trim(),
         "ollama_url": state.cfg.ollama_url,
         "ollama_model": state.cfg.ollama_model,
-        "ldap_configured": state.cfg.auth.ldap_url.is_some(),
+        "mocambo_configured": state.cfg.mocambo_url.is_some()
+            && state.cfg.internal_api_token.is_some(),
         "whisper_model_present": whisper_exists
     })))
 }

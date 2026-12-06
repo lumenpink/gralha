@@ -10,10 +10,9 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::Router;
 use gralha::domain::ports::{
-    BoxFuture, Diarizer, Embedder, LdapAuthenticator, ProgressCallback, Summarizer, Transcriber,
+    BoxFuture, Diarizer, Embedder, ProgressCallback, Summarizer, Transcriber,
 };
 use gralha::domain::transcript::{SpeakerTurn, TranscriptSegment};
-use gralha::infra::auth::CachedLdapAuth;
 use gralha::infra::config::AppConfig;
 use gralha::infra::db::Database;
 use gralha::infra::log_buffer::LogBuffer;
@@ -156,17 +155,6 @@ async fn spawn_mock_mocambo(
     (format!("http://{addr}"), state)
 }
 
-struct DummyLdap;
-impl LdapAuthenticator for DummyLdap {
-    fn authenticate<'a>(
-        &'a self,
-        _login: &'a str,
-        _password: &'a str,
-    ) -> BoxFuture<'a, Result<Option<String>, String>> {
-        Box::pin(async { Ok(None) })
-    }
-}
-
 struct FakeTranscriber;
 impl Transcriber for FakeTranscriber {
     fn transcribe(
@@ -242,11 +230,7 @@ fn setup_gralha(
         queue_notify: queue_notify.clone(),
         http_client: reqwest::Client::new(),
     };
-    let ldap = Arc::new(CachedLdapAuth::new(
-        Arc::new(DummyLdap),
-        Duration::from_secs(60),
-    ));
-    let app = build_app_router(state, ldap, queue_notify.clone());
+    let app = build_app_router(state);
     (app, cfg, db, queue_notify)
 }
 

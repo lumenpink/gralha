@@ -1,52 +1,13 @@
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
 
-use axum::body::Body;
-use axum::http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode};
-use base64::Engine as _;
+use axum::http::{HeaderMap, HeaderValue};
 use gralha::domain::chunking::AudioChunk;
 use gralha::domain::job::JobStatus;
-use gralha::domain::ports::{BoxFuture, LdapAuthenticator};
-use gralha::infra::auth::{escape_ldap_filter, extract_web_user, parse_basic_auth, CachedLdapAuth};
+use gralha::infra::auth::extract_web_user;
 use gralha::infra::config::AppConfig;
 use gralha::infra::db::Database;
 use gralha::pipeline::watcher::{quarantine_file, scan_entradas_into_queue};
-use gralha::web::webdav::webdav_router;
-use http_body_util::BodyExt;
 use tempfile::TempDir;
-use tokio::sync::Notify;
-use tower::ServiceExt;
-
-struct CountingFakeLdap {
-    calls: AtomicUsize,
-}
-
-impl CountingFakeLdap {
-    fn new() -> Self {
-        Self {
-            calls: AtomicUsize::new(0),
-        }
-    }
-}
-
-impl LdapAuthenticator for CountingFakeLdap {
-    fn authenticate<'a>(
-        &'a self,
-        login: &'a str,
-        password: &'a str,
-    ) -> BoxFuture<'a, Result<Option<String>, String>> {
-        Box::pin(async move {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            match (login, password) {
-                ("alice" | "alice@escola.br", "segredo-alice") => Ok(Some("alice".to_string())),
-                ("bob", "segredo-bob") => Ok(Some("bob".to_string())),
-                _ => Ok(None),
-            }
-        })
-    }
-}
 
 #[test]
 fn db_isolates_users_lessons_chunks_and_recovers_jobs() {
@@ -150,139 +111,6 @@ fn auth_blocks_spoofed_remote_user_from_untrusted_ip() {
     let user = extract_web_user(&cfg.auth, trusted, &headers).expect("valid proxy");
     assert_eq!(user.username, "alice");
     assert!(user.is_admin);
-}
-
-#[test]
-fn ldap_filter_escapes_special_characters_and_parses_basic_auth() {
-    assert_eq!(escape_ldap_filter("a*(b)\\c\0"), "a\\2a\\28b\\29\\5cc\\00");
-    let encoded = base64::engine::general_purpose::STANDARD.encode("alice:p@ss:1");
-    let creds = parse_basic_auth(&format!("Basic {encoded}")).expect("basic");
-    assert_eq!(creds, ("alice".to_string(), "p@ss:1".to_string()));
-}
-
-#[tokio::test]
-async fn ldap_cache_avoids_repeated_binds_within_ttl() {
-    let fake = Arc::new(CountingFakeLdap::new());
-    let cached = CachedLdapAuth::new(fake.clone(), Duration::from_secs(60));
-
-    let u1 = cached
-        .authenticate("alice@escola.br", "segredo-alice")
-        .await
-        .expect("auth1");
-    let u2 = cached
-        .authenticate("alice@escola.br", "segredo-alice")
-        .await
-        .expect("auth2");
-    assert_eq!(u1.as_deref(), Some("alice"));
-    assert_eq!(u2.as_deref(), Some("alice"));
-    assert_eq!(fake.calls.load(Ordering::SeqCst), 1);
-}
-
-#[tokio::test]
-async fn webdav_isolates_entrada_per_user_and_enqueues_valid_audio_on_put() {
-    let tmp = TempDir::new().expect("tempdir");
-    let cfg = AppConfig::with_base_dir(tmp.path());
-    cfg.ensure_base_dirs().expect("base dirs");
-    let db = Arc::new(Database::open(cfg.database_path()).expect("db"));
-    let ldap = Arc::new(CachedLdapAuth::new(
-        Arc::new(CountingFakeLdap::new()),
-        Duration::from_secs(60),
-    ));
-    let notify = Arc::new(Notify::new());
-
-    let app = webdav_router(Arc::new(cfg.clone()), db.clone(), ldap, notify);
-
-    let alice_auth = format!(
-        "Basic {}",
-        base64::engine::general_purpose::STANDARD.encode("alice:segredo-alice")
-    );
-    let bob_auth = format!(
-        "Basic {}",
-        base64::engine::general_purpose::STANDARD.encode("bob:segredo-bob")
-    );
-
-    // 1. Unauthenticated request rejected with 401 + Basic challenge
-    let unauth_resp = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method(Method::from_bytes(b"PROPFIND").unwrap())
-                .uri("/dav/")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(unauth_resp.status(), StatusCode::UNAUTHORIZED);
-
-    // 2. Alice uploads desktop.ini (should succeed on WebDAV, NOT enter job queue)
-    let ini_resp = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method(Method::PUT)
-                .uri("/dav/desktop.ini")
-                .header(header::AUTHORIZATION, &alice_auth)
-                .body(Body::from("junk"))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert!(ini_resp.status().is_success());
-    assert!(db.list_jobs().expect("jobs").is_empty());
-
-    // 3. Alice uploads a valid audio file -> must enter job queue
-    let put_resp = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method(Method::PUT)
-                .uri("/dav/aula01.m4a")
-                .header(header::AUTHORIZATION, &alice_auth)
-                .body(Body::from(vec![1u8, 2, 3, 4]))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert!(put_resp.status().is_success());
-    let jobs = db.list_jobs().expect("jobs");
-    assert_eq!(jobs.len(), 1);
-    assert_eq!(jobs[0].user_id, "alice");
-    assert_eq!(jobs[0].filename, "aula01.m4a");
-
-    // 4. Bob cannot see Alice's file in /dav/
-    let bob_get = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .method(Method::GET)
-                .uri("/dav/aula01.m4a")
-                .header(header::AUTHORIZATION, &bob_auth)
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(bob_get.status(), StatusCode::NOT_FOUND);
-    let _ = bob_get.into_body().collect().await;
-
-    // 5. Trusted proxy Remote-User works directly on WebDAV (Authelia forward_auth)
-    let proxy_put = app
-        .oneshot(
-            Request::builder()
-                .method(Method::PUT)
-                .uri("/dav/via_proxy.m4a")
-                .header("Remote-User", "alice")
-                .body(Body::from(vec![9u8, 8, 7, 6]))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert!(proxy_put.status().is_success());
-    let jobs = db.list_jobs().expect("jobs");
-    assert!(jobs
-        .iter()
-        .any(|j| j.user_id == "alice" && j.filename == "via_proxy.m4a"));
 }
 
 #[test]

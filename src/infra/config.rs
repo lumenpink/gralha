@@ -45,7 +45,7 @@ impl WhisperVariant {
     }
 }
 
-/// Configuração de autenticação multiusuário (Authelia + LLDAP read-only para WebDAV).
+/// Configuração de autenticação multiusuário via Authelia (`Remote-User`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AuthConfig {
@@ -56,13 +56,6 @@ pub struct AuthConfig {
     pub proxy_email_header: String,
     pub admin_groups: Vec<String>,
     pub dev_default_user: Option<String>,
-    pub ldap_url: Option<String>,
-    pub ldap_base_dn: Option<String>,
-    pub ldap_users_dn: String,
-    pub ldap_bind_dn: Option<String>,
-    pub ldap_bind_password: Option<String>,
-    pub ldap_required_group: Option<String>,
-    pub ldap_cache_ttl_secs: u64,
 }
 
 impl Default for AuthConfig {
@@ -85,13 +78,6 @@ impl Default for AuthConfig {
                 "lldap_admin".to_string(),
             ],
             dev_default_user: None,
-            ldap_url: None,
-            ldap_base_dn: None,
-            ldap_users_dn: "ou=people".to_string(),
-            ldap_bind_dn: None,
-            ldap_bind_password: None,
-            ldap_required_group: None,
-            ldap_cache_ttl_secs: 120,
         }
     }
 }
@@ -205,21 +191,6 @@ impl AppConfig {
         }
         if let Ok(v) = std::env::var("GRALHA_DEV_DEFAULT_USER") {
             self.auth.dev_default_user = (!v.trim().is_empty()).then_some(v);
-        }
-        if let Ok(v) = std::env::var("GRALHA_LDAP_URL") {
-            self.auth.ldap_url = Some(v);
-        }
-        if let Ok(v) = std::env::var("GRALHA_LDAP_BASE_DN") {
-            self.auth.ldap_base_dn = Some(v);
-        }
-        if let Ok(v) = std::env::var("GRALHA_LDAP_BIND_DN") {
-            self.auth.ldap_bind_dn = Some(v);
-        }
-        if let Ok(v) = std::env::var("GRALHA_LDAP_BIND_PASSWORD") {
-            self.auth.ldap_bind_password = Some(v);
-        }
-        if let Ok(v) = std::env::var("GRALHA_LDAP_REQUIRED_GROUP") {
-            self.auth.ldap_required_group = (!v.trim().is_empty()).then_some(v);
         }
     }
 
