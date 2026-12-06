@@ -24,4 +24,4 @@ gralha --version --json
 ---
 
 Orgulhosamente produzido por uma [travesti latina](https://travesti.2lp.in/pt/) 🏳️‍⚧️ :)  
-gralha v0.1.0-dev.24+20261206.3d9e268 • por [Lumen Pink](https://lumen.pink) • Brasil 🇧🇷 • [GPL-3.0](LICENSE)
+gralha v0.1.0-dev.28+20261206.6dd1ba5 • por [Lumen Pink](https://lumen.pink) • Brasil 🇧🇷 • [GPL-3.0](LICENSE)
