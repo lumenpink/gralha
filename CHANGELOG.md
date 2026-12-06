@@ -13,3 +13,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Precedência de erro (`set -eu`, sem `|| true`), `ARG CMAKE_CUDA_ARCHITECTURES` e cache BuildKit no `Dockerfile` (#4).
+- Base do `Dockerfile` migrada para `debian:trixie-slim` com CUDA 12.4 e GLIBC 2.41 para compatibilidade com `ort-sys` e driver R550 (#7).
