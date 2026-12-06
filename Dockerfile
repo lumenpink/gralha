@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
-FROM nvidia/cuda:12.4.1-devel-ubuntu22.04 AS builder
+FROM debian:trixie-slim AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    pkg-config libssl-dev cmake g++ clang libclang-dev curl ca-certificates && \
+RUN sed -i 's/^Components: main$/Components: main contrib non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources && \
+    apt-get update && apt-get install -y --no-install-recommends \
+    pkg-config libssl-dev cmake g++ clang libclang-dev curl ca-certificates nvidia-cuda-toolkit && \
     rm -rf /var/lib/apt/lists/*
 
 ENV RUSTUP_HOME=/usr/local/rustup \
@@ -24,20 +25,23 @@ ENV CMAKE_CUDA_ARCHITECTURES=${CMAKE_CUDA_ARCHITECTURES}
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/root/.cache/ort.pyke.io \
-    --mount=type=cache,target=/app/target \
+    --mount=type=cache,id=gralha-trixie-target,target=/app/target \
     set -eu; \
     cargo build --release --features "${GRALHA_FEATURES}"; \
     cp /app/target/release/gralha /tmp/gralha-bin; \
     mkdir -p /tmp/ort-libs; \
     find /app/target/release -maxdepth 3 -name 'libonnxruntime*.so*' -exec cp -a {} /tmp/ort-libs/ \;
 
-FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
+FROM debian:trixie-slim
 
-ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates ffmpeg curl wget libgomp1 && \
+ENV DEBIAN_FRONTEND=noninteractive \
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility
+RUN sed -i 's/^Components: main$/Components: main contrib non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources && \
+    apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates ffmpeg curl wget libgomp1 libcudart12 libcublas12 libcublaslt12 && \
     rm -rf /var/lib/apt/lists/* && \
-    useradd -u 1000 -m appuser && \
+    (id -u 1000 >/dev/null 2>&1 || useradd -u 1000 -m appuser) && \
     mkdir -p /app/data /app/models /app/logs && \
     chown -R 1000:1000 /app
 
