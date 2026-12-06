@@ -1,6 +1,6 @@
 [package]
 name = "gralha"
-version = "0.1.0-dev.5+20261206.25449c2"
+version = "0.1.0-dev.6+20261206.deb11b0"
 edition = "2021"
 license = "GPL-3.0"
 description = "Estação multiusuária de transcrição, diarização, busca semântica e resumo de aulas com ingestão WebDAV"
@@ -24,7 +24,7 @@ ipnet = "2"
 ldap3 = { version = "0.12", default-features = false, features = ["tls-rustls-ring"] }
 notify = "8"
 ort = { version = "=2.0.0-rc.15", optional = true }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 rusqlite = { version = "0.35", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

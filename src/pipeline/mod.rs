@@ -1,5 +1,7 @@
 pub mod diarize;
 pub mod export;
+pub mod index;
+pub mod summarize;
 pub mod transcribe;
 pub mod watcher;
 

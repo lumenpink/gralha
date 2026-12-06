@@ -2,8 +2,11 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use gralha::infra::config::AppConfig;
+use gralha::infra::db::Database;
 use gralha::infra::downloader::{default_model_specs, download_resilient, DownloadOptions};
 use gralha::infra::telemetry::TelemetryHub;
+use gralha::pipeline::index::{default_embedder, import_v1_archive, reindex_user_lessons};
+use gralha::pipeline::summarize::{summarize_lesson_on_disk, OllamaSummarizer};
 use tracing_subscriber::EnvFilter;
 
 const VERSION_STR: &str = include_str!("../VERSION");
@@ -82,18 +85,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             tracing::info!(bind = %cfg.bind_addr, "gralha pronto (servidor Web/WebDAV será conectado na Fase 5)");
         }
         Commands::Summarize { user, stem } => {
-            let _ = cfg.ensure_user_dirs(&user)?;
-            tracing::info!(%user, %stem, "resumo sob demanda será conectado na Fase 4");
+            let db = Database::open(cfg.database_path())?;
+            let summarizer = OllamaSummarizer::new(
+                cfg.ollama_url.clone(),
+                cfg.ollama_model.clone(),
+                cfg.ollama_num_ctx,
+            );
+            match summarize_lesson_on_disk(&cfg, &db, &summarizer, &user, &stem).await? {
+                Some(path) => println!("Resumo salvo em {}", path.display()),
+                None => {
+                    println!("Ollama indisponível ou transcrição vazia; nenhum resumo gravado.")
+                }
+            }
         }
         Commands::Reindex { user } => {
-            if let Some(u) = &user {
-                let _ = cfg.ensure_user_dirs(u)?;
+            let db = Database::open(cfg.database_path())?;
+            let embedder = default_embedder(&cfg.models_dir().join("embeddings"));
+            let users = match user {
+                Some(u) => vec![u],
+                None => db.list_user_ids()?,
+            };
+            let mut total = 0usize;
+            for uid in users {
+                total += reindex_user_lessons(&cfg, &db, embedder.as_ref(), &uid)?;
             }
-            tracing::info!(?user, "reindexação vetorial será conectada na Fase 4");
+            println!("Reindexadas {total} aulas no SQLite.");
         }
         Commands::ImportV1 { user, from } => {
-            let _ = cfg.ensure_user_dirs(&user)?;
-            tracing::info!(%user, from = %from.display(), "importação v1 será conectada na Fase 4");
+            let db = Database::open(cfg.database_path())?;
+            let embedder = default_embedder(&cfg.models_dir().join("embeddings"));
+            let imported = import_v1_archive(&cfg, &db, embedder.as_ref(), &user, &from)?;
+            println!("Importadas e indexadas {imported} aulas para '{user}'.");
         }
     }
 
