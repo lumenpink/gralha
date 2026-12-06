@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Inicialização do repositório em conformidade com o padrão GOST.
 - Contrato de versão pública `gralha::VERSION` e flags `--version --json` / `--version --all` na CLI (#3).
+- Ingestão por referência SHA-256 (`POST /api/internal/ingest`) e proxy de streaming `Range`/`206` integrados ao Mocambo sem duplicar áudios em disco (#5).
 
 ### Fixed
 - Precedência de erro (`set -eu`, sem `|| true`), `ARG CMAKE_CUDA_ARCHITECTURES` e cache BuildKit no `Dockerfile` (#4).
