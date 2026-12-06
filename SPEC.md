@@ -62,6 +62,11 @@ O `gralha` é um binário único em Rust (`gralha`) que unifica:
   * `gralha --version --all`: Lista a versão principal do binário, features habilitadas (`whisper-cpu`, `whisper-cuda`, `onnx`) e versões dos componentes principais embutidos.
   * `gralha --version --json`: Emite JSON estruturado legível pelo Kombinat contendo `name`, `version` (`VERSION`), `pkg_version` (`gralha::VERSION`), `features` e `components`.
 
+### 2.8. Resiliência do `Dockerfile` (`# syntax=docker/dockerfile:1`)
+* **Precedência de erro:** `set -eu` e separação de comandos impedem que `|| true` oculte falhas de compilação do `cargo build --release`.
+* **Arquiteturas CUDA configuráveis:** `ARG CMAKE_CUDA_ARCHITECTURES="61;75;86"` mantém portabilidade por padrão e permite `--build-arg CMAKE_CUDA_ARCHITECTURES=61` na Pascal GTX 1050 do `obizero`.
+* **Cache BuildKit:** `--mount=type=cache` para `/usr/local/cargo/registry`, `/usr/local/cargo/git`, `/root/.cache/ort.pyke.io` e `/app/target`, copiando `/app/target/release/gralha` para `/tmp/gralha-bin` e eventuais `libonnxruntime*.so*` para `/tmp/ort-libs/` dentro do mesmo `RUN`.
+
 ---
 
 ## 3. Estrutura de Diretórios em Runtime

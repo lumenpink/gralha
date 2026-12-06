@@ -13,7 +13,22 @@ OCI_TAG=$(tr '+' '-' < VERSION | tr -d '[:space:]')
 
 *Decisão registrada para a Natasha:* Optamos pela substituição determinística `+` → `-` em vez de truncar o hash de build, preservando rastreabilidade exata entre o container em execução e o commit correspondente na `gambi.2lp.in`.
 
-## 2. Volumes em Produção (`tulipa-infra`)
+## 2. Build da Imagem CUDA + ONNX (`obizero`)
+
+O `Dockerfile` adota sintaxe BuildKit (`# syntax=docker/dockerfile:1`) com cache persistente para registry Cargo, crates git, downloads do `ort-sys` (`ort.pyke.io`) e `/app/target`, além de cópia explícita do binário para `/tmp/gralha-bin` e falha ruidosa (`set -eu` sem `|| true` engolindo erro do `cargo build`).
+
+No `obizero` (GTX 1050 Pascal, Compute Capability 6.1), passe `--build-arg CMAKE_CUDA_ARCHITECTURES=61` para compilar os kernels CUDA apenas para Pascal (~3× mais rápido que o padrão portátil `61;75;86`):
+
+```sh
+OCI_TAG=$(tr '+' '-' < VERSION | tr -d '[:space:]')
+tar -cf - Cargo.toml Cargo.lock VERSION src docs site Dockerfile | \
+  DOCKER_BUILDKIT=1 docker build \
+    --build-arg GRALHA_FEATURES=whisper-cuda,onnx \
+    --build-arg CMAKE_CUDA_ARCHITECTURES=61 \
+    -t "gambi.2lp.in/lumen/gralha:${OCI_TAG}" -
+```
+
+## 3. Volumes em Produção (`tulipa-infra`)
 
 Para manter os pesos e arquivos operacionais fora do repositório `tulipa-infra` (cobertos por `**/data/` e `**/cache/` no `.gitignore`), a stack monta:
 
@@ -21,7 +36,7 @@ Para manter os pesos e arquivos operacionais fora do repositório `tulipa-infra`
 - `./cache/models:/app/models` (pesos Whisper GGUF, Silero VAD, ONNX diarização e `fastembed`)
 - `./cache/logs:/app/logs` (logs rotativos)
 
-## 3. Snippet do Caddyfile (`gralha.<dominio>`)
+## 4. Snippet do Caddyfile (`gralha.<dominio>`)
 
 Segue o padrão de `mocambo.{$DOMAIN:lohn.in}`: clientes WebDAV nativos recebem `401 Basic` quando sem `Authorization` e, ao enviarem Basic Auth, o Authelia (`aaa:9091`) valida no LLDAP e injeta `Remote-User` para o `gralha`.
 
@@ -62,6 +77,6 @@ gralha.{$DOMAIN:lohn.in} {
 }
 ```
 
-## 4. Montagem da Pasta de Ingestão (WebDAV)
+## 5. Montagem da Pasta de Ingestão (WebDAV)
 
 Veja o passo a passo voltado às usuárias finais em [`docs/user/guia-uso.md`](../user/guia-uso.md).
