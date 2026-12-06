@@ -1,6 +1,6 @@
-# Deploy no `obizero` (Docker + GPU + Caddy + Authelia + LLDAP)
+# Deploy no `obizero` (Docker + GPU + Caddy + Authelia + Mocambo)
 
-Guia operacional para publicar o `gralha` no servidor `obizero` (`GTX 1050 4 GB VRAM`) atrás do Caddy com SSO via Authelia e montagem WebDAV autenticada via `Remote-User` (Authelia forward-auth sobre LLDAP) ou fallback LLDAP direto.
+Guia operacional para publicar o `gralha` no servidor `obizero` (`GTX 1050 4 GB VRAM`) atrás do Caddy com SSO via Authelia (`authelia_auth`) e ingestão por referência integrada ao `mocambo`.
 
 ## 1. Política de Tags OCI (SemVer Determinística)
 
@@ -42,7 +42,7 @@ Para manter os pesos e arquivos operacionais fora do repositório `tulipa-infra`
 
 ## 4. Snippet do Caddyfile (`gralha.<dominio>`)
 
-Segue o padrão de `mocambo.{$DOMAIN:lohn.in}`: clientes WebDAV nativos recebem `401 Basic` quando sem `Authorization` e, ao enviarem Basic Auth, o Authelia (`aaa:9091`) valida no LLDAP e injeta `Remote-User` para o `gralha`.
+Com o WebDAV centralizado no `mocambo` (`#6`), o bloco do `gralha` no Caddy usa diretamente `import authelia_auth`, sem desafio Basic nem bypass em `/dav`:
 
 ```caddy
 gralha.{$DOMAIN:lohn.in} {
@@ -52,35 +52,17 @@ gralha.{$DOMAIN:lohn.in} {
 		reverse_proxy gralha:7860
 	}
 
-	@dav_unauth {
-		path /dav*
-		not header Authorization *
-		not header Cookie *authelia_session*
-	}
-	handle @dav_unauth {
-		header WWW-Authenticate `Basic realm="Gralha WebDAV"`
-		respond "Unauthorized" 401
-	}
-
 	handle {
-		forward_auth aaa:9091 {
-			uri /api/authz/forward-auth
-			copy_headers Remote-User Remote-Groups Remote-Name Remote-Email
-		}
+		import authelia_auth
 		reverse_proxy gralha:7860
-	}
-
-	handle_errors {
-		@browser {
-			expression `{err.status_code} == 401`
-			not path /dav*
-			not header Authorization *
-		}
-		redir @browser https://auth.{labels.1}.{labels.0}/?rd={scheme}://{host}{uri}
 	}
 }
 ```
 
-## 5. Montagem da Pasta de Ingestão (WebDAV)
+## 5. Variáveis de Integração com o Mocambo
 
-Veja o passo a passo voltado às usuárias finais em [`docs/user/guia-uso.md`](../user/guia-uso.md).
+No `compose.yaml` (rede `public_net`), configure:
+- `GRALHA_MOCAMBO_URL=http://mocambo:8080`
+- `GRALHA_INTERNAL_API_TOKEN` (mesmo token compartilhado com o `mocambo`).
+
+Veja o guia de uso para usuárias finais em [`docs/user/guia-uso.md`](../user/guia-uso.md).

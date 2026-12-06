@@ -1,16 +1,16 @@
 # Guia de Uso — Gralha
 
-Bem-vinda ao **Gralha**, sua estação pessoal para enviar gravações de aula, gerar transcrições com separação de falantes, resumos de estudo e pesquisar trechos por significado.
+Bem-vinda ao **Gralha**, sua estação pessoal para transcrever gravações de aula, separar falantes, gerar resumos de estudo e pesquisar trechos por significado.
 
-## 1. Como Enviar Aulas pela Rede (WebDAV)
+## 1. Como Enviar Aulas (via Mocambo)
 
-Cada usuária enxerga exclusivamente a sua própria pasta de envio (`entrada/`). Basta arrastar os arquivos de áudio (`.mp3`, `.m4a`, `.wav`, `.ogg`, `.flac`, `.webm`) ou vídeos (`.mp4`, `.mkv`) para lá:
+O envio de arquivos fica centralizado no **Mocambo** (pelo drive WebDAV ou pela interface web do Mocambo):
 
-- **Windows:** Abra o *Explorador de Arquivos* → *Este Computador* → *Mapear unidade de rede* → informe `https://gralha.lohn.in/dav/` e entre com seu usuário e senha do portal.
-- **Linux (Nautilus / Dolphin):** Conecte-se ao servidor usando `davs://gralha.lohn.in/dav/`.
-- **macOS (Finder):** Pressione `Cmd + K` e conecte em `https://gralha.lohn.in/dav/`.
+1. Abra o seu drive do Mocambo e entre na pasta **`Gralha/`**.
+2. Arraste os arquivos de áudio (`.mp3`, `.m4a`, `.wav`, `.ogg`, `.flac`, `.webm`) ou vídeos (`.mp4`, `.mkv`) para dentro de `Gralha/`.
+3. O Mocambo arquiva o original em `Gralha/acervo/` e envia apenas a referência ao Gralha — **sem duplicar espaço em disco**.
 
-Assim que o envio terminar, o arquivo entra automaticamente na fila de processamento e some da pasta `entrada/` após ser arquivado com segurança no seu acervo.
+Assim que o processamento terminar, o áudio fica disponível para busca e reprodução contínua no Gralha.
 
 ## 2. Navegação e Player Contínuo
 

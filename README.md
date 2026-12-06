@@ -1,6 +1,6 @@
 # gralha
 
-Estação multiusuária local em Rust para ingestão via WebDAV, transcrição em GPU (`whisper.cpp`), diarização ONNX, busca semântica em SQLite e resumo pedagógico via Ollama (`qwen2.5:3b`).
+Estação multiusuária local em Rust para ingestão integrada ao Mocambo, transcrição em GPU (`whisper.cpp`), diarização ONNX, busca semântica em SQLite e resumo pedagógico via Ollama (`qwen2.5:3b`).
 
 ## Documentação
 

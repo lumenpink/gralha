@@ -169,7 +169,7 @@ paths:
           description: Acesso restrito a administradoras
   /api/admin/health:
     get:
-      summary: Diagnóstico de Ollama, LLDAP e modelos (somente admin)
+      summary: Diagnóstico de Ollama, Mocambo e modelos (somente admin)
       responses:
         '200':
           description: Status dos subsistemas
