@@ -19,6 +19,8 @@ O `Dockerfile` utiliza `debian:trixie-slim` (`contrib non-free non-free-firmware
 
 *Por que `debian:trixie-slim` e não `nvidia/cuda:12.4.1-*-ubuntu22.04` ou `12.6.*-ubuntu24.04` (nota para a Natasha):* o arquivo estático `ort-sys@2.0.0-rc.15` exige glibc >= 2.38 (`__isoc23_strtoll`) e GCC 14 `libstdc++` (ausentes no Ubuntu 22.04), enquanto o driver NVIDIA `550.163.01` do `obizero` tem teto em CUDA 12.4 (sem imagem Ubuntu 24.04 para 12.4 no Docker Hub). O Debian 13 (Trixie) entrega simultaneamente GLIBC 2.41, GCC 14 e CUDA 12.4.1.
 
+*Dependência explícita de `make` (camada dedicada):* a imagem mínima `debian:trixie-slim` não traz `make` (necessário para o gerador `Unix Makefiles` do CMake no `whisper-rs-sys`). Ele é instalado em um `RUN` próprio após o `rustup` justamente para preservar o cache da camada anterior (~6 GB do `nvidia-cuda-toolkit`).
+
 No `obizero` (GTX 1050 Pascal, Compute Capability 6.1), passe `--build-arg CMAKE_CUDA_ARCHITECTURES=61` para compilar os kernels CUDA apenas para Pascal (~3× mais rápido que o padrão portátil `61;75;86`):
 
 ```sh
