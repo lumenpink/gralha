@@ -71,6 +71,15 @@ O `gralha` é um binário único em Rust (`gralha`) que unifica:
 * **Arquiteturas CUDA configuráveis:** `ARG CMAKE_CUDA_ARCHITECTURES="61;75;86"` mantém portabilidade por padrão e permite `--build-arg CMAKE_CUDA_ARCHITECTURES=61` na Pascal GTX 1050 do `obizero`.
 * **Cache BuildKit isolado:** `--mount=type=cache` para `/usr/local/cargo/registry`, `/usr/local/cargo/git`, `/root/.cache/ort.pyke.io` e `id=gralha-trixie-target` em `/app/target` (evitando contaminação por objetos GCC 11 antigos), copiando `/app/target/release/gralha` para `/tmp/gralha-bin` e eventuais `libonnxruntime*.so*` para `/tmp/ort-libs/` dentro do mesmo `RUN`.
 
+### 2.9. Ingestão por Referência e Streaming via Mocambo (`#5`)
+* **Endpoint interno (`POST /api/internal/ingest`):** Autenticado em tempo constante via `Authorization: Bearer <GRALHA_INTERNAL_API_TOKEN>` (fail-closed `401`). Recebe `{ user_id, sha256, filename, file_id? }`, valida `Username`, hash e extensão de áudio suportada (`400`), garante a usuária no SQLite, enfileira o job com `mocambo_sha256` e acorda o worker (`202 Accepted`).
+* **Worker sem duplicação em disco:** Quando `jobs.mocambo_sha256` está preenchido, o worker baixa o áudio de `<GRALHA_MOCAMBO_URL>/api/internal/files/by-hash/{sha256}` (enviando `Authorization: Bearer` e `X-User`) para um `TempDir` isolado em `data/`, executa `ffmpeg` → Whisper → diarização → exportação de JSON/TXT/resumo sem copiar para `acervo_audios/`, grava `lessons.mocambo_sha256` e remove o temporário ao sair do escopo.
+* **Proxy de áudio (`GET /api/audio/{filename}`):** Se `lessons.mocambo_sha256` existir, faz proxy em streaming repassando `Range` / `If-Range`, `X-User` e `X-Groups` (`Remote-Groups`) para o Mocambo (`200`/`206`/`416`); se o Mocambo responder `404`, devolve `404` explícito informando remoção na origem. Quando `mocambo_sha256` é `NULL`, mantém o fallback local em `acervo_audios/` (acervo v1 e testes herméticos), assim como o `watcher.rs` sobre `entrada/`.
+* **Alternativas descartadas (Natasha):**
+  * *Copiar áudio para `acervo_audios/`:* duplicaria centenas de MB por aula entre Mocambo e Gralha.
+  * *Referenciar caminho físico do drive:* quebraria se a usuária movesse ou renomeasse arquivos no Mocambo.
+  * *Compartilhar volume Docker de `acervo_audios/`:* acoplaria containers e dessincronizaria o índice do Mocambo.
+
 ---
 
 ## 3. Estrutura de Diretórios em Runtime

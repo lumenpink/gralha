@@ -1,0 +1,63 @@
+openapi: 3.1.0
+info:
+  title: Mocambo Internal Consumer Contract (Gralha)
+  version: 1.0.0
+  description: >
+    Snapshot contratual dos endpoints internos do Mocambo consumidos pelo Gralha
+    e do payload de dispatch enviado pelo motor de pipelines do Mocambo (GOSPLAN 1.1.0 §6.2).
+paths:
+  /api/internal/files/by-hash/{sha256}:
+    get:
+      summary: Streaming interno de arquivo por SHA-256 com suporte a Range/206
+      description: >
+        Exige Authorization Bearer <MOCAMBO_INTERNAL_API_TOKEN> e cabeçalho X-User obrigatório;
+        aceita X-Groups opcional para liberar acesso via pastas compartilhadas.
+      parameters:
+        - name: sha256
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-User
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: X-Groups
+          in: header
+          required: false
+          schema:
+            type: string
+        - name: Range
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Conteúdo integral com Accept-Ranges bytes
+        '206':
+          description: Conteúdo parcial (Content-Range)
+        '400':
+          description: Cabeçalho X-User ou hash inválido
+        '401':
+          description: Token Bearer ausente ou inválido
+        '404':
+          description: Arquivo não encontrado ou inacessível à usuária
+        '416':
+          description: Faixa Range inválida
+components:
+  schemas:
+    MocamboIngestDispatch:
+      type: object
+      required: [user_id, sha256, filename]
+      properties:
+        user_id:
+          type: string
+        sha256:
+          type: string
+        file_id:
+          type: integer
+          format: int64
+        filename:
+          type: string

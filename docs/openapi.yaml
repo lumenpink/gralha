@@ -110,7 +110,7 @@ paths:
           description: Resumo atualizado
   /api/audio/{filename}:
     get:
-      summary: Streaming de áudio com suporte a HTTP 206 Partial Content
+      summary: Streaming de áudio com suporte a HTTP 206 Partial Content (proxy Mocambo ou acervo local)
       parameters:
         - name: filename
           in: path
@@ -122,6 +122,35 @@ paths:
           description: Áudio completo
         '206':
           description: Trecho parcial (Range)
+        '404':
+          description: Áudio não encontrado (local ou removido no Mocambo)
+  /api/internal/ingest:
+    post:
+      summary: Enfileira áudio por referência SHA-256 enviado pelo Mocambo
+      description: Requer Authorization Bearer com GRALHA_INTERNAL_API_TOKEN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id, sha256, filename]
+              properties:
+                user_id:
+                  type: string
+                sha256:
+                  type: string
+                file_id:
+                  type: integer
+                filename:
+                  type: string
+      responses:
+        '202':
+          description: Job enfileirado para processamento
+        '400':
+          description: Payload, usuário, hash ou extensão inválidos
+        '401':
+          description: Token Bearer ausente ou inválido
   /api/admin/logs:
     get:
       summary: Últimas linhas do log (somente admin)
