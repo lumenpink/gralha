@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use gralha::domain::ports::{BoxFuture, LdapAuthenticator};
 use gralha::infra::auth::{CachedLdapAuth, LdapReadOnlyAuthenticator};
 use gralha::infra::config::AppConfig;
@@ -29,7 +29,7 @@ const VERSION_STR: &str = include_str!("../VERSION");
 #[derive(Debug, Parser)]
 #[command(
     name = "gralha",
-    version = VERSION_STR.trim(),
+    disable_version_flag = true,
     about = "Estação multiusuária de transcrição, diarização, busca semântica e resumo de aulas com ingestão WebDAV"
 )]
 struct Cli {
@@ -37,8 +37,89 @@ struct Cli {
     #[arg(long, default_value = ".")]
     base_dir: PathBuf,
 
+    /// Exibe a versão do binário (combine com --all ou --json)
+    #[arg(short = 'V', long = "version")]
+    version: bool,
+
+    /// Emite diagnóstico de versão em formato JSON estruturado (usar com --version)
+    #[arg(long = "json")]
+    json: bool,
+
+    /// Lista submódulos e motores habilitados na árvore de versões (usar com --version)
+    #[arg(long = "all")]
+    all: bool,
+
     #[command(subcommand)]
-    command: Commands,
+    command: Option<Commands>,
+}
+
+fn enabled_features() -> Vec<&'static str> {
+    let mut feats = Vec::new();
+    if cfg!(feature = "whisper-cpu") {
+        feats.push("whisper-cpu");
+    }
+    if cfg!(feature = "whisper-cuda") {
+        feats.push("whisper-cuda");
+    }
+    if cfg!(feature = "onnx") {
+        feats.push("onnx");
+    }
+    feats
+}
+
+fn version_components() -> Vec<(&'static str, &'static str)> {
+    let mut comps = vec![
+        ("axum", "0.8"),
+        ("tokio", "1"),
+        ("rusqlite", "0.35"),
+        ("dav-server", "0.12"),
+    ];
+    if cfg!(feature = "whisper-cpu") {
+        comps.push(("whisper-rs", "0.16"));
+    }
+    if cfg!(feature = "onnx") {
+        comps.push(("ort", "2.0.0-rc.15"));
+        comps.push(("fastembed", "7.8"));
+    }
+    comps
+}
+
+fn print_version_output(json: bool, all: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let ver = VERSION_STR.trim();
+    let feats = enabled_features();
+    let comps = version_components();
+
+    if json {
+        let components_json: Vec<serde_json::Value> = comps
+            .iter()
+            .map(|(name, version)| serde_json::json!({ "name": name, "version": version }))
+            .collect();
+        let payload = serde_json::json!({
+            "name": "gralha",
+            "version": ver,
+            "pkg_version": gralha::VERSION,
+            "features": feats,
+            "components": components_json,
+        });
+        println!("{}", serde_json::to_string_pretty(&payload)?);
+    } else if all {
+        println!("gralha {ver}");
+        println!(
+            "features: {}",
+            if feats.is_empty() {
+                "none".to_string()
+            } else {
+                feats.join(", ")
+            }
+        );
+        for (name, version) in comps {
+            println!("  {name} {version}");
+        }
+    } else {
+        println!("gralha {ver}");
+    }
+
+    Ok(())
 }
 
 #[derive(Debug, Subcommand)]
@@ -85,6 +166,16 @@ impl LdapAuthenticator for UnconfiguredLdap {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let cli = Cli::parse();
+    if cli.version {
+        return print_version_output(cli.json, cli.all);
+    }
+    let Some(command) = cli.command else {
+        Cli::command().print_help()?;
+        println!();
+        std::process::exit(2);
+    };
+
     let log_buffer = LogBuffer::new(500);
     tracing_subscriber::registry()
         .with(EnvFilter::from_default_env().add_directive("gralha=info".parse()?))
@@ -92,11 +183,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with(LogBufferLayer::new(log_buffer.clone()))
         .init();
 
-    let cli = Cli::parse();
     let cfg = Arc::new(AppConfig::load(&cli.base_dir)?);
     cfg.ensure_base_dirs()?;
 
-    match cli.command {
+    match command {
         Commands::DownloadModels => {
             let hub = TelemetryHub::new(64);
             let specs = default_model_specs(&cfg.models_dir(), cfg.whisper_variant);
