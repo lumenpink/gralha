@@ -142,14 +142,15 @@ impl PipelineWorker {
         let uid_asr = user_id.to_string();
         let fname_asr = filename.to_string();
         let mut segments = tokio::task::spawn_blocking(move || {
-            transcriber.transcribe(&samples_for_asr, &|pct| {
+            let cb = Arc::new(move |pct| {
                 telemetry_asr.publish(TelemetryEvent::Processing {
                     user_id: uid_asr.clone(),
                     filename: fname_asr.clone(),
                     stage: "Etapa 1/3: Transcrevendo".to_string(),
                     pct,
                 });
-            })
+            });
+            transcriber.transcribe(&samples_for_asr, cb)
         })
         .await
         .map_err(|e| format!("panic no task de transcrição: {e}"))??;
@@ -161,14 +162,15 @@ impl PipelineWorker {
         let uid_diar = user_id.to_string();
         let fname_diar = filename.to_string();
         let turns = tokio::task::spawn_blocking(move || {
-            diarizer.diarize(&samples_for_diar, &|pct| {
+            let cb = Arc::new(move |pct| {
                 telemetry_diar.publish(TelemetryEvent::Processing {
                     user_id: uid_diar.clone(),
                     filename: fname_diar.clone(),
                     stage: "Etapa 2/3: Identificando falantes".to_string(),
                     pct,
                 });
-            })
+            });
+            diarizer.diarize(&samples_for_diar, cb)
         })
         .await
         .map_err(|e| format!("panic no task de diarização: {e}"))??;

@@ -3,7 +3,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gralha::domain::job::JobStatus;
-use gralha::domain::ports::{BoxFuture, Diarizer, Embedder, Summarizer, Transcriber};
+use gralha::domain::ports::{
+    BoxFuture, Diarizer, Embedder, ProgressCallback, Summarizer, Transcriber,
+};
 use gralha::domain::transcript::{SpeakerTurn, TranscriptSegment};
 use gralha::infra::audio::{decode_to_pcm_f32_16k, probe_duration_secs};
 use gralha::infra::config::AppConfig;
@@ -46,7 +48,7 @@ impl Transcriber for FakeTranscriber {
     fn transcribe(
         &self,
         samples_16k: &[f32],
-        on_progress: &(dyn Fn(u8) + Send + Sync),
+        on_progress: ProgressCallback,
     ) -> Result<Vec<TranscriptSegment>, String> {
         if self.fail {
             return Err("erro simulado whisper".to_string());
@@ -78,7 +80,7 @@ impl Diarizer for FakeDiarizer {
     fn diarize(
         &self,
         _samples_16k: &[f32],
-        on_progress: &(dyn Fn(u8) + Send + Sync),
+        on_progress: ProgressCallback,
     ) -> Result<Vec<SpeakerTurn>, String> {
         on_progress(100);
         Ok(vec![

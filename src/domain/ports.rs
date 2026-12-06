@@ -1,16 +1,18 @@
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use crate::domain::transcript::{SpeakerTurn, TranscriptSegment};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub type ProgressCallback = Arc<dyn Fn(u8) + Send + Sync>;
 
 /// Motor de transcrição de áudio PCM 16 kHz mono (`Vec<f32>`).
 pub trait Transcriber: Send + Sync {
     fn transcribe(
         &self,
         samples_16k: &[f32],
-        on_progress: &(dyn Fn(u8) + Send + Sync),
+        on_progress: ProgressCallback,
     ) -> Result<Vec<TranscriptSegment>, String>;
 }
 
@@ -19,7 +21,7 @@ pub trait Diarizer: Send + Sync {
     fn diarize(
         &self,
         samples_16k: &[f32],
-        on_progress: &(dyn Fn(u8) + Send + Sync),
+        on_progress: ProgressCallback,
     ) -> Result<Vec<SpeakerTurn>, String>;
 }
 

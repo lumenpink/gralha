@@ -2,7 +2,7 @@ use std::path::Path;
 #[cfg(feature = "onnx")]
 use std::path::PathBuf;
 
-use crate::domain::ports::Diarizer;
+use crate::domain::ports::{Diarizer, ProgressCallback};
 use crate::domain::transcript::SpeakerTurn;
 
 /// Diarizador padrão quando compilado sem ONNX (mantém falante único sem falhar).
@@ -12,7 +12,7 @@ impl Diarizer for NoopDiarizer {
     fn diarize(
         &self,
         _samples_16k: &[f32],
-        on_progress: &(dyn Fn(u8) + Send + Sync),
+        on_progress: ProgressCallback,
     ) -> Result<Vec<SpeakerTurn>, String> {
         on_progress(100);
         Ok(Vec::new())
@@ -43,7 +43,7 @@ impl Diarizer for OnnxDiarizer {
     fn diarize(
         &self,
         _samples_16k: &[f32],
-        on_progress: &(dyn Fn(u8) + Send + Sync),
+        on_progress: ProgressCallback,
     ) -> Result<Vec<SpeakerTurn>, String> {
         if !self.segmentation_path.exists() || !self.embedding_path.exists() {
             tracing::warn!(

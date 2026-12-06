@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::domain::ports::Transcriber;
+use crate::domain::ports::{ProgressCallback, Transcriber};
 use crate::domain::transcript::TranscriptSegment;
 
 /// Implementação de transcrição sem modelo carregado (usada quando compilado sem `whisper-cpu`).
@@ -10,7 +10,7 @@ impl Transcriber for StubTranscriber {
     fn transcribe(
         &self,
         _samples_16k: &[f32],
-        _on_progress: &(dyn Fn(u8) + Send + Sync),
+        _on_progress: ProgressCallback,
     ) -> Result<Vec<TranscriptSegment>, String> {
         Err("motor whisper-rs não habilitado neste build (compile com --features whisper-cpu ou whisper-cuda)".to_string())
     }
@@ -40,7 +40,7 @@ impl Transcriber for WhisperTranscriber {
     fn transcribe(
         &self,
         samples_16k: &[f32],
-        on_progress: &(dyn Fn(u8) + Send + Sync),
+        on_progress: ProgressCallback,
     ) -> Result<Vec<TranscriptSegment>, String> {
         use std::sync::atomic::{AtomicI32, Ordering};
         use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
