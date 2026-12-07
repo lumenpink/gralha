@@ -183,3 +183,17 @@ fn watcher_does_not_self_trigger_inotify_loop_during_idle_scan() {
         "watcher entrou em loop de scan ocioso: delta syscr={delta} em 300ms"
     );
 }
+
+#[test]
+fn should_trigger_scan_accepts_only_content_mutations() {
+    use gralha::pipeline::watcher::should_trigger_scan;
+    use notify::event::{AccessKind, CreateKind, DataChange, ModifyKind, RemoveKind};
+    use notify::EventKind;
+
+    assert!(should_trigger_scan(&EventKind::Create(CreateKind::File)));
+    assert!(should_trigger_scan(&EventKind::Modify(ModifyKind::Data(DataChange::Any))));
+    assert!(should_trigger_scan(&EventKind::Remove(RemoveKind::File)));
+    assert!(!should_trigger_scan(&EventKind::Access(AccessKind::Any)));
+    assert!(!should_trigger_scan(&EventKind::Other));
+    assert!(!should_trigger_scan(&EventKind::Any));
+}
