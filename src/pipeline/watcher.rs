@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::Local;
-use notify::{Event, RecursiveMode, Watcher};
+use notify::{Event, EventKind, RecursiveMode, Watcher};
 use tokio::sync::Notify;
 
 use crate::domain::job::{is_supported_audio_filename, non_colliding_filename};
@@ -101,6 +101,18 @@ pub fn quarantine_file(
     Ok(dest)
 }
 
+/// Retorna `true` apenas para eventos que alteram conteúdo em `entrada/`.
+///
+/// Eventos `Access` (como `IN_OPEN`/`IN_CLOSE_NOWRITE` gerados pelo `read_dir` de
+/// `scan_entradas_into_queue`) DEVEM ser ignorados; caso contrário o próprio scan
+/// re-acorda o watcher em loop contínuo (bug #9).
+pub fn should_trigger_scan(kind: &EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_)
+    )
+}
+
 /// Inicia watcher de sistema de arquivos (`notify`) + reconciliação periódica das pastas `entrada/`.
 pub fn spawn_entrada_watcher(
     cfg: std::sync::Arc<AppConfig>,
@@ -112,8 +124,10 @@ pub fn spawn_entrada_watcher(
         let (tx, mut rx) = tokio::sync::mpsc::channel::<()>(32);
 
         let _watcher = notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
-            if res.is_ok() {
-                let _ = tx.try_send(());
+            if let Ok(event) = res {
+                if should_trigger_scan(&event.kind) {
+                    let _ = tx.try_send(());
+                }
             }
         })
         .and_then(|mut w| {
