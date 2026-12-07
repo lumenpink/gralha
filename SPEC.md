@@ -35,8 +35,10 @@ O `gralha` é um binário único em Rust (`gralha`) que unifica:
   * **Filtro estrito de eventos (`Create | Modify | Remove`):** O callback do watcher **deve** descartar `EventKind::Access` (como `IN_OPEN` / `IN_CLOSE_NOWRITE` emitidos pelo inotify no `read_dir` de `scan_entradas_into_queue`). Sem esse filtro, o próprio scan gera eventos de acesso que re-acordam o loop continuamente (bug `#9`, ~68k aberturas/s e >100% CPU).
   * **Alternativas descartadas:** (a) *Remover o watcher mantendo apenas polling* — descartada por degradar a latência do fallback local em CLI/testes; (b) *Apenas debounce/cooldown* — descartada por mascarar o sintoma sem impedir a tempestade de eventos `inotify` na thread `notify-rs`.
 
-### 2.4. Deploy Docker GPU (`obizero`), Sem Reboot Remoto e Rótulo Personalizável
-* **Deploy:** Container `USER 1000:1000` (`Dockerfile` + `compose.yaml`) com `healthcheck` em `/healthz` e reserva de GPU NVIDIA.
+### 2.4. Deploy Docker GPU (`obizero`), Desligamento Gracioso (`#10`), Sem Reboot Remoto e Rótulo Personalizável
+* **Deploy:** Container `USER 1000:1000` (`Dockerfile` + `compose.yaml`, com `init: true` como reaper de zumbis do healthcheck) com `healthcheck` em `/healthz` e reserva de GPU NVIDIA.
+* **Desligamento gracioso (`#10`):** O subcomando `serve` registra handler explícito para `SIGTERM` e `SIGINT` acoplado a `axum::serve(...).with_graceful_shutdown(...)`, abortando as tasks de fundo (`watcher` e `worker`) e encerrando com código `0` sem aguardar o timeout de `SIGKILL` (10 s). Jobs interrompidos em execução continuam sendo recuperados no próximo boot por `recover_interrupted_jobs()`.
+  * **Alternativas descartadas:** (a) *Confiar apenas em `init: true` (`tini`) sem handler no binário* — descartada porque `SIGKILL`/encerramento abrupto não faz drain das conexões HTTP nem checkpoint limpo do SQLite WAL; (b) *Aumentar `stop_grace_period`* — descartada por não resolver a ausência de tratamento de `SIGTERM` em PID 1.
 * **Sem reboot remoto:** Removido qualquer endpoint de reinício remoto. A aba **Sistema** é restrita a administradoras (`Remote-Groups` ∩ `admin_groups`) e exibe apenas fila global, saúde dos serviços e logs recentes.
 * **Rótulo de falante dominante personalizável:** O JSON em disco preserva IDs brutos (`SPEAKER_00`, `SPEAKER_01`); cada usuária personaliza seu rótulo (padrão `"Professora"`) via `PATCH /api/me/preferences` sem reprocessar o áudio.
 * **Player fixo na barra inferior:** Um único `<audio>` global na SPA mantém a reprodução contínua ao trocar de aba.
