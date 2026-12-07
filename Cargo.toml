@@ -1,6 +1,6 @@
 [package]
 name = "gralha"
-version = "0.1.0-dev.45+20261207.cf73c81"
+version = "0.1.0-dev.46+20261207.5fdf4d9"
 edition = "2021"
 license = "GPL-3.0"
 description = "Estação multiusuária de transcrição, diarização, busca semântica e resumo de aulas com ingestão WebDAV"

@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Base do `Dockerfile` migrada para `debian:trixie-slim` com CUDA 12.4 e GLIBC 2.41 para compatibilidade com `ort-sys` e driver R550 (#7).
 - Pacote `make` adicionado em camada dedicada na stage `builder` do `Dockerfile` para o gerador `Unix Makefiles` do `whisper-rs-sys` (#8).
 - Filtro de eventos `Create | Modify | Remove` no watcher de `entrada/` (`should_trigger_scan`) para evitar loop inotify autodisparado por `Access` durante `scan_entradas_into_queue` (#9).
+- Tratamento de `SIGTERM` e `SIGINT` no `serve` via `axum::serve(...).with_graceful_shutdown(...)` e `init: true` no `compose.yaml` (#10).
 
 ### Removed
 - Servidor WebDAV embutido (`/dav`, `dav-server`) e autenticação LLDAP (`ldap3`, `CachedLdapAuth`, `base64`), centralizando envio no Mocambo e autenticação no Authelia (#6).
