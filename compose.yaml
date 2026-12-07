@@ -5,6 +5,7 @@ services:
       dockerfile: Dockerfile
     image: gambi.2lp.in/lumen/gralha:latest
     container_name: gralha
+    init: true
     restart: unless-stopped
     user: "1000:1000"
     ports:

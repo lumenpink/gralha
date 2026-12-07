@@ -221,8 +221,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 engines,
                 Duration::from_secs(2),
             );
-            let _worker_handle = worker.spawn_worker_loop();
-            let _watcher_handle =
+            let worker_handle = worker.spawn_worker_loop();
+            let watcher_handle =
                 spawn_entrada_watcher(Arc::clone(&cfg), Arc::clone(&db), Arc::clone(&queue_notify));
 
             let http_client = reqwest::Client::builder()
@@ -247,7 +247,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 listener,
                 app.into_make_service_with_connect_info::<SocketAddr>(),
             )
+            .with_graceful_shutdown(shutdown_signal())
             .await?;
+
+            watcher_handle.abort();
+            worker_handle.abort();
+            tracing::info!("gralha encerrado com segurança");
         }
         Commands::Summarize { user, stem } => {
             let db = Database::open(cfg.database_path())?;
@@ -285,4 +290,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     Ok(())
+}
+
+/// Aguarda `SIGINT` (Ctrl+C) ou `SIGTERM` para encerramento gracioso do servidor HTTP.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut sig) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            sig.recv().await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        () = ctrl_c => {
+            tracing::info!("sinal SIGINT recebido, iniciando desligamento gracioso");
+        }
+        () = terminate => {
+            tracing::info!("sinal SIGTERM recebido, iniciando desligamento gracioso");
+        }
+    }
 }
