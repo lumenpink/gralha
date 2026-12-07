@@ -143,7 +143,10 @@ fn read_proc_syscr() -> u64 {
     let content = std::fs::read_to_string("/proc/self/io").expect("/proc/self/io");
     content
         .lines()
-        .find_map(|line| line.strip_prefix("syscr:").map(|v| v.trim().parse::<u64>().unwrap()))
+        .find_map(|line| {
+            line.strip_prefix("syscr:")
+                .map(|v| v.trim().parse::<u64>().unwrap())
+        })
         .expect("syscr presente em /proc/self/io")
 }
 
@@ -191,7 +194,9 @@ fn should_trigger_scan_accepts_only_content_mutations() {
     use notify::EventKind;
 
     assert!(should_trigger_scan(&EventKind::Create(CreateKind::File)));
-    assert!(should_trigger_scan(&EventKind::Modify(ModifyKind::Data(DataChange::Any))));
+    assert!(should_trigger_scan(&EventKind::Modify(ModifyKind::Data(
+        DataChange::Any
+    ))));
     assert!(should_trigger_scan(&EventKind::Remove(RemoveKind::File)));
     assert!(!should_trigger_scan(&EventKind::Access(AccessKind::Any)));
     assert!(!should_trigger_scan(&EventKind::Other));
