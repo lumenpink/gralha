@@ -31,7 +31,9 @@ O `gralha` é um binário único em Rust (`gralha`) que unifica:
 
 ### 2.3. Ingestão Centralizada no Mocambo vs. Fallback Local
 * **Fluxo principal:** O `mocambo` recebe o arquivo no drive WebDAV/Web UI, move para `Gralha/acervo/` e notifica `POST /api/internal/ingest` (`Authorization: Bearer`).
-* **Fallback local:** O watcher em `data/users/<username>/entrada/` permanece ativo apenas para uso local/CLI sem Mocambo.
+* **Fallback local (`#9`):** O watcher (`notify`) em `data/users/<username>/entrada/` permanece ativo apenas para uso local/CLI sem Mocambo, com reconciliação periódica de 5 s.
+  * **Filtro estrito de eventos (`Create | Modify | Remove`):** O callback do watcher **deve** descartar `EventKind::Access` (como `IN_OPEN` / `IN_CLOSE_NOWRITE` emitidos pelo inotify no `read_dir` de `scan_entradas_into_queue`). Sem esse filtro, o próprio scan gera eventos de acesso que re-acordam o loop continuamente (bug `#9`, ~68k aberturas/s e >100% CPU).
+  * **Alternativas descartadas:** (a) *Remover o watcher mantendo apenas polling* — descartada por degradar a latência do fallback local em CLI/testes; (b) *Apenas debounce/cooldown* — descartada por mascarar o sintoma sem impedir a tempestade de eventos `inotify` na thread `notify-rs`.
 
 ### 2.4. Deploy Docker GPU (`obizero`), Sem Reboot Remoto e Rótulo Personalizável
 * **Deploy:** Container `USER 1000:1000` (`Dockerfile` + `compose.yaml`) com `healthcheck` em `/healthz` e reserva de GPU NVIDIA.
