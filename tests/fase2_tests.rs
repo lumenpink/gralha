@@ -138,3 +138,48 @@ fn watcher_scans_user_entradas_and_quarantines_failed_audio() {
     ));
     assert!(err_txt.exists());
 }
+
+fn read_proc_syscr() -> u64 {
+    let content = std::fs::read_to_string("/proc/self/io").expect("/proc/self/io");
+    content
+        .lines()
+        .find_map(|line| line.strip_prefix("syscr:").map(|v| v.trim().parse::<u64>().unwrap()))
+        .expect("syscr presente em /proc/self/io")
+}
+
+#[test]
+fn watcher_does_not_self_trigger_inotify_loop_during_idle_scan() {
+    let tmp = TempDir::new().expect("tempdir");
+    let cfg = std::sync::Arc::new(AppConfig::with_base_dir(tmp.path()));
+    cfg.ensure_base_dirs().expect("base");
+    cfg.ensure_user_dirs("alice").expect("alice");
+    let db = std::sync::Arc::new(Database::open(cfg.database_path()).expect("db"));
+    let notify = std::sync::Arc::new(tokio::sync::Notify::new());
+
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+
+    let handle = rt.spawn({
+        let cfg = std::sync::Arc::clone(&cfg);
+        let db = std::sync::Arc::clone(&db);
+        let notify = std::sync::Arc::clone(&notify);
+        async move {
+            let h = gralha::pipeline::watcher::spawn_entrada_watcher(cfg, db, notify);
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            h.abort();
+        }
+    });
+
+    let before = read_proc_syscr();
+    rt.block_on(handle).expect("runtime");
+    let after = read_proc_syscr();
+    let delta = after.saturating_sub(before);
+
+    assert!(
+        delta < 500,
+        "watcher entrou em loop de scan ocioso: delta syscr={delta} em 300ms"
+    );
+}
